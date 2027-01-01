@@ -24,14 +24,14 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Build Debug APK
-        env:
-          JAVA_HOME: ${{ steps.setup-java.outputs.path }}
-          ORG_GRADLE_JAVA_HOME: ${{ steps.setup-java.outputs.path }}
+      - name: Verify Java and Build Debug APK
         run: |
-          echo "Using JAVA_HOME: $JAVA_HOME"
+          export JAVA_HOME="${{ steps.setup-java.outputs.path }}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          echo "JAVA_HOME is set to: $JAVA_HOME"
+          which java
           java -version
-          ./gradlew assembleDebug -Dorg.gradle.java.home="$JAVA_HOME" --no-daemon --stacktrace
+          ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4

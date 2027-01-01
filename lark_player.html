@@ -1,0 +1,3114 @@
+<!DOCTYPE html>
+<html lang="hi" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lark Player — इंटरैक्टिव म्यूज़िक और वीडियो प्लेयर</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'Noto Sans Devanagari', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            lark: {
+              bg: 'var(--bg-main)',
+              surface: 'var(--bg-surface)',
+              surface2: 'var(--bg-surface-2)',
+              text: 'var(--text-main)',
+              muted: 'var(--text-muted)',
+              accent: 'var(--accent)',
+              accentSoft: 'var(--accent-soft)',
+              border: 'var(--border-color)',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    :root {
+      --bg-main: #08090c;
+      --bg-surface: #14161b;
+      --bg-surface-2: #1e2128;
+      --text-main: #f4f5f7;
+      --text-muted: #9aa0a6;
+      --border-color: rgba(255, 255, 255, 0.08);
+      --accent: #2589ff;
+      --accent-soft: rgba(37, 137, 255, 0.18);
+      --now-playing-bg: #1e3112;
+      --now-playing-accent: #567d31;
+    }
+
+    html.light {
+      --bg-main: #f5f6fa;
+      --bg-surface: #ffffff;
+      --bg-surface-2: #ebedf3;
+      --text-main: #111318;
+      --text-muted: #5f6672;
+      --border-color: rgba(0, 0, 0, 0.08);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg-main);
+      color: var(--text-main);
+      font-family: 'Inter', 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif;
+      overflow-x: hidden;
+      height: 100%;
+    }
+
+    /* Hide scrollbars cleanly where appropriate */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    /* Custom vertical EQ slider */
+    .eq-slider-wrap {
+      position: relative;
+      height: 180px;
+      width: 30px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .eq-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 170px;
+      height: 4px;
+      background: rgba(255, 255, 255, 0.22);
+      border-radius: 999px;
+      outline: none;
+      transform: rotate(-90deg);
+      cursor: pointer;
+    }
+    .eq-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
+      cursor: pointer;
+    }
+    .eq-slider::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border: none;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
+      cursor: pointer;
+    }
+
+    /* Horizontal scrubber */
+    .scrubber {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 4px;
+      border-radius: 999px;
+      outline: none;
+      cursor: pointer;
+    }
+    .scrubber::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 1px 5px rgba(0,0,0,0.45);
+      cursor: pointer;
+    }
+
+    /* Animated playing bars */
+    @keyframes eqBounce {
+      0%, 100% { transform: scaleY(0.28); }
+      50% { transform: scaleY(1); }
+    }
+    .eq-bar {
+      width: 3px;
+      height: 14px;
+      border-radius: 2px;
+      background: currentColor;
+      transform-origin: bottom;
+      animation: eqBounce 0.7s ease-in-out infinite;
+    }
+    .eq-bar:nth-child(2) { animation-delay: 0.18s; }
+    .eq-bar:nth-child(3) { animation-delay: 0.36s; }
+    .paused .eq-bar { animation-play-state: paused; transform: scaleY(0.35); }
+
+    /* Smooth sheet / overlay transitions */
+    .slide-up {
+      animation: slideUp 0.28s cubic-bezier(0.2, 0.9, 0.3, 1);
+    }
+    @keyframes slideUp {
+      from { transform: translateY(100%); opacity: 0.6; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+
+    .fade-in {
+      animation: fadeIn 0.2s ease-out;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+
+    .app-shell {
+      max-width: 960px;
+      margin: 0 auto;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-main);
+      position: relative;
+      box-shadow: 0 0 60px rgba(0,0,0,0.45);
+    }
+
+    @media (min-width: 768px) {
+      .app-shell {
+        border-left: 1px solid var(--border-color);
+        border-right: 1px solid var(--border-color);
+      }
+    }
+
+    .adaptive-player {
+      background: linear-gradient(180deg, var(--now-playing-bg) 0%, #0d1409 100%);
+    }
+    .adaptive-eq {
+      background: linear-gradient(180deg, var(--now-playing-bg) 0%, #0b0e09 100%);
+    }
+  </style>
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Hidden local file inputs for real audio/video playback -->
+    <input id="audioFileInput" type="file" accept="audio/*" multiple class="hidden" />
+    <input id="videoFileInput" type="file" accept="video/*" multiple class="hidden" />
+    <input id="folderInput" type="file" webkitdirectory directory multiple class="hidden" />
+    <input id="restoreFileInput" type="file" accept="application/json,.json" class="hidden" />
+    <input id="lrcFileInput" type="file" accept=".lrc,.txt,text/plain" class="hidden" />
+
+    <!-- Top Header -->
+    <header class="sticky top-0 z-20 px-4 pt-3 pb-2 bg-[var(--bg-main)]/95 backdrop-blur-md border-b border-[var(--border-color)]">
+      <div class="flex items-center justify-between gap-3">
+        <!-- Brand -->
+        <button id="brandBtn" class="flex items-center gap-2.5 text-left focus:outline-none">
+          <div class="w-9 h-9 rounded-full flex items-center justify-center shrink-0" aria-hidden="true">
+            <svg viewBox="0 0 48 48" class="w-9 h-9">
+              <defs>
+                <linearGradient id="larkBlue" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#3fa9ff" />
+                  <stop offset="100%" stop-color="#1e6fff" />
+                </linearGradient>
+              </defs>
+              <!-- Headphones band -->
+              <path d="M9 24a15 15 0 0 1 30 0" fill="none" stroke="#ff6b81" stroke-width="4" stroke-linecap="round" />
+              <!-- Bird head -->
+              <circle cx="24" cy="25" r="13" fill="url(#larkBlue)" />
+              <!-- Hair crest -->
+              <path d="M24 12c-1-4 2-6 5-5-1 2-1 4 0 6" fill="#3fa9ff" />
+              <!-- Headphone earcups -->
+              <rect x="6" y="21" width="6" height="12" rx="3" fill="#ff4d6d" />
+              <rect x="36" y="21" width="6" height="12" rx="3" fill="#ff4d6d" />
+              <!-- Eyes -->
+              <circle cx="19" cy="24" r="2.2" fill="#0d1b2a" />
+              <circle cx="29" cy="24" r="2.2" fill="#0d1b2a" />
+              <circle cx="19.7" cy="23.2" r="0.7" fill="#fff" />
+              <circle cx="29.7" cy="23.2" r="0.7" fill="#fff" />
+              <!-- Beak -->
+              <polygon points="24,26 20.5,29.5 27.5,29.5" fill="#ffc43d" />
+            </svg>
+          </div>
+          <div>
+            <h1 class="text-xl font-bold tracking-tight leading-none text-[var(--text-main)]">Lark Player</h1>
+            <p id="sleepStatusBadge" class="hidden text-[11px] font-medium text-emerald-400 mt-0.5"></p>
+          </div>
+        </button>
+
+        <!-- Header Actions -->
+        <div class="flex items-center gap-1">
+          <button id="openSearchBtn" class="p-2.5 rounded-full hover:bg-[var(--bg-surface-2)] text-[var(--text-main)] transition" title="Search" aria-label="Search">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5" stroke-linecap="round" />
+            </svg>
+          </button>
+          <button id="openSortBtn" class="p-2.5 rounded-full hover:bg-[var(--bg-surface-2)] text-[var(--text-main)] transition" title="Sort" aria-label="Sort">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24">
+              <path d="M4 6h10M4 12h7M4 18h4M17 6v12m0 0-3-3m3 3 3-3" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+          <button id="openSettingsBtn" class="p-2.5 rounded-full hover:bg-[var(--bg-surface-2)] text-[var(--text-main)] transition" title="Settings" aria-label="Settings">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Primary Tab Bar -->
+      <nav class="mt-3 flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+        <button data-tab="videos" class="nav-tab shrink-0 flex items-center gap-1.5 px-4 py-1.5 rounded-full text-sm font-medium transition"></button>
+        <button data-tab="songs" class="nav-tab shrink-0 flex items-center gap-1.5 px-4 py-1.5 rounded-full text-sm font-medium transition"></button>
+        <button data-tab="playlists" class="nav-tab shrink-0 flex items-center gap-1.5 px-4 py-1.5 rounded-full text-sm font-medium transition"></button>
+        <button data-tab="folders" class="nav-tab shrink-0 flex items-center gap-1.5 px-4 py-1.5 rounded-full text-sm font-medium transition"></button>
+      </nav>
+    </header>
+
+    <!-- Main Scrollable Content -->
+    <main id="mainContent" class="flex-1 px-4 pt-3 pb-28 overflow-y-auto"></main>
+
+    <!-- Pinned Mini-Player Bar -->
+    <div id="miniPlayer" class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[960px] z-30 px-2 pb-2 pointer-events-none">
+      <div class="pointer-events-auto relative overflow-hidden rounded-2xl shadow-2xl border border-white/10 transition-colors duration-500" id="miniPlayerInner" style="background: linear-gradient(90deg, #1b3110 0%, #2a4a18 100%);">
+        <!-- Progress bar along top -->
+        <div class="h-[2.5px] w-full bg-white/15">
+          <div id="miniProgress" class="h-full bg-white transition-all duration-200" style="width: 0%;"></div>
+        </div>
+        <div class="flex items-center gap-3 px-3 py-2.5">
+          <button id="miniOpenPlayer" class="flex items-center gap-3 flex-1 min-w-0 text-left focus:outline-none">
+            <div id="miniArt" class="w-11 h-11 rounded-lg overflow-hidden shrink-0 shadow-md flex items-center justify-center text-white font-bold text-sm"></div>
+            <div class="min-w-0 flex-1">
+              <div id="miniTitle" class="text-sm font-semibold text-white truncate">Tap to play</div>
+              <div id="miniArtist" class="text-xs text-white/75 truncate"></div>
+            </div>
+          </button>
+          <div class="flex items-center gap-1 shrink-0">
+            <button id="miniFavBtn" class="p-2 rounded-full text-white/80 hover:text-white hover:bg-white/10 transition" title="Favorite" aria-label="Toggle favorite">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path d="M12 21s-7-4.5-9.5-8.5C.8 9.2 2.4 5.5 6 4.7c2-.4 4 .5 6 2.6 2-2.1 4-3 6-2.6 3.6.8 5.2 4.5 3.5 7.8C19 16.5 12 21 12 21Z" />
+              </svg>
+            </button>
+            <button id="miniPlayBtn" class="w-10 h-10 rounded-full bg-white text-[#14200d] flex items-center justify-center shadow hover:scale-105 transition" title="Play/Pause" aria-label="Play or pause">
+              <svg id="miniPlayIcon" class="w-5 h-5 ml-0.5" fill="currentColor" viewBox="0 0 24 24">
+                <path d="M8 5v14l11-7z" />
+              </svg>
+            </button>
+            <button id="miniNextBtn" class="p-2 rounded-full text-white/80 hover:text-white hover:bg-white/10 transition" title="Next" aria-label="Next track">
+              <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+                <path d="M6 18l8.5-6L6 6v12zm10-12v12h2V6h-2z" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Full-Screen Overlays Container -->
+    <div id="overlayRoot"></div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-[100] hidden px-4 py-2 rounded-full bg-neutral-900/95 text-white text-sm font-medium border border-white/15 shadow-xl pointer-events-none"></div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // Internationalization (Matches languages shown in Lark Player recording)
+    // =========================================================================
+    const I18N = {
+      hi: {
+        videos: 'वीडियो',
+        songs: 'गाने',
+        playlists: 'प्लेलिस्ट',
+        folders: 'फ़ोल्डर',
+        tapToPlay: 'चलाने के लिए टैप करें',
+        songsFound: 'गाने मिले!',
+        addMoreMusic: 'और संगीत जोड़ें',
+        addLocalVideo: 'लोकल वीडियो जोड़ें',
+        searchPlaceholder: 'मेरा संगीत और वीडियो खोजें',
+        sites: 'साइट्स',
+        sortTitle: 'गाने क्रमबद्ध करें',
+        newest: 'नवीनतम',
+        mostPlayed: 'सबसे अधिक चलाए गए',
+        aToZ: 'A से Z',
+        artist: 'कलाकार',
+        longestDuration: 'सबसे लंबी अवधि',
+        settings: 'सेटिंग्स',
+        playtime: 'प्लेटाइम',
+        totalPlaytime: 'कुल प्लेटाइम',
+        musicPlaytime: 'म्यूज़िक प्लेटाइम',
+        videoPlaytime: 'वीडियो प्लेटाइम',
+        backupRestore: 'बैकअप और रीस्टोर',
+        backupDesc: 'अपनी प्लेलिस्ट, गाने और प्लेटाइम का बैकअप लें या रीस्टोर करें',
+        backup: 'बैकअप डाउनलोड करें',
+        restore: 'बैकअप रीस्टोर करें',
+        theme: 'थीम',
+        dark: 'डार्क',
+        light: 'लाइट',
+        system: 'सिस्टम',
+        sleepTimer: 'स्लीप टाइमर',
+        turnOff: 'बंद करें',
+        minLater: 'मिनट बाद',
+        playLastEnd: 'आखिरी गाना पूरा चलने दें',
+        hiddenFiles: 'छिपी हुई फ़ाइलें',
+        recentlyDeleted: 'हाल ही में हटाए गए',
+        playbackSettings: 'प्लेबैक सेटिंग्स',
+        gaplessPlayback: 'गैपलेस प्लेबैक',
+        gaplessDesc: 'गानों के बीच आने वाले अंतराल को हटाएँ',
+        crossfade: 'क्रॉसफ़ेड',
+        crossfadeDesc: 'ट्रैक्स के बीच स्मूथ फ़ेड ट्रांज़िशन',
+        playTogether: 'अन्य ऐप्स के साथ चलाएँ',
+        notificationSettings: 'नोटिफिकेशन सेटिंग्स',
+        newMediaNotif: 'नया मीडिया नोटिफिकेशन',
+        pushNotif: 'पसंदीदा संगीत सुझाव',
+        language: 'भाषा',
+        about: 'ऐप के बारे में',
+        equalizer: 'इक्वलाइज़र',
+        queue: 'कतार',
+        addToPlaylist: 'प्लेलिस्ट में जोड़ें',
+        share: 'शेयर करें',
+        visualizer: 'म्यूज़िक विज़ुअलाइज़र',
+        speed: 'गति',
+        hide: 'छिपाएँ',
+        delete: 'हटाएँ',
+        restoreItem: 'वापस लाएँ',
+        unhide: 'दिखाएँ',
+        createPlaylist: 'नई प्लेलिस्ट बनाएँ',
+        favorites: 'पसंदीदा गाने',
+        recentlyPlayed: 'हाल ही में चलाए गए',
+        videoFolders: 'वीडियो फ़ोल्डर',
+        viewHiddenFiles: 'छिपी हुई फ़ाइलें देखें',
+        noHidden: 'कोई छिपी हुई फ़ाइल नहीं',
+        noDeleted: 'पिछले 30 दिनों में कोई फ़ाइल नहीं हटाई गई',
+        lyrics: 'बोल (Lyrics)',
+        repeatOff: 'रिपीट बंद',
+        repeatAll: 'सभी रिपीट करें',
+        repeatOne: 'एक गाना रिपीट करें',
+        shuffleOn: 'शफ़ल चालू',
+        shuffleOff: 'शफ़ल बंद',
+        audio: 'ऑडियो',
+        noResults: 'कोई परिणाम नहीं मिला',
+        close: 'बंद करें',
+        save: 'सहेजें',
+        cancel: 'रद्द करें',
+        playlistName: 'प्लेलिस्ट का नाम',
+        audioNote: 'अपने डिवाइस से MP3 या ऑडियो फ़ाइलें जोड़ें।',
+        noSongsYet: 'आपकी लाइब्रेरी खाली है',
+        noVideosYet: 'अभी कोई वीडियो नहीं है',
+        noFoldersYet: 'कोई फ़ोल्डर नहीं मिला',
+        grantFolderAccess: 'फ़ोल्डर चुनें (स्कैन करें)',
+        folderAccessDesc: 'अपने डिवाइस का कोई फ़ोल्डर चुनें — उसके सभी ऑडियो, वीडियो और .lrc बोल अपने-आप जुड़ जाएंगे।',
+        addFolder: 'फ़ोल्डर जोड़ें',
+        rescanFolder: 'और फ़ोल्डर जोड़ें',
+        importLyrics: 'LRC बोल जोड़ें',
+      },
+      en: {
+        videos: 'Videos',
+        songs: 'Songs',
+        playlists: 'Playlists',
+        folders: 'Folders',
+        tapToPlay: 'Tap to play',
+        songsFound: 'Songs Found!',
+        addMoreMusic: 'Add more music',
+        addLocalVideo: 'Add local video',
+        searchPlaceholder: 'Search my music & video',
+        sites: 'Sites',
+        sortTitle: 'Songs sort',
+        newest: 'Newest',
+        mostPlayed: 'Most played',
+        aToZ: 'A to Z',
+        artist: 'Artist',
+        longestDuration: 'Longest duration',
+        settings: 'Settings',
+        playtime: 'Playtime',
+        totalPlaytime: 'Total playtime',
+        musicPlaytime: 'Music playtime',
+        videoPlaytime: 'Video playtime',
+        backupRestore: 'Backup & restore',
+        backupDesc: 'Back up or restore your playlists, songs, and playtime',
+        backup: 'Download Backup',
+        restore: 'Restore Backup',
+        theme: 'Theme',
+        dark: 'Dark',
+        light: 'Light',
+        system: 'System',
+        sleepTimer: 'Sleep timer',
+        turnOff: 'Turn off',
+        minLater: 'minutes later',
+        playLastEnd: 'Play last one to end',
+        hiddenFiles: 'Hidden files',
+        recentlyDeleted: 'Recently deleted',
+        playbackSettings: 'Playback settings',
+        gaplessPlayback: 'Gapless playback',
+        gaplessDesc: 'Removes any gaps or pauses between tracks',
+        crossfade: 'Crossfade',
+        crossfadeDesc: 'Set the fade and overlap between tracks',
+        playTogether: 'Play together with other apps',
+        notificationSettings: 'Notification settings',
+        newMediaNotif: 'New media notification',
+        pushNotif: 'Recommend music I might like',
+        language: 'Language',
+        about: 'About',
+        equalizer: 'Equalizer',
+        queue: 'Queue',
+        addToPlaylist: 'Add to playlist',
+        share: 'Share',
+        visualizer: 'Music visualizer',
+        speed: 'Speed',
+        hide: 'Hide',
+        delete: 'Delete',
+        restoreItem: 'Restore',
+        unhide: 'Unhide',
+        createPlaylist: 'Create playlist',
+        favorites: 'Favorites',
+        recentlyPlayed: 'Recently Played',
+        videoFolders: 'Video folders',
+        viewHiddenFiles: 'View hidden files',
+        noHidden: 'No hidden files',
+        noDeleted: 'No items deleted within 30 days',
+        lyrics: 'Lyrics',
+        repeatOff: 'Repeat off',
+        repeatAll: 'Repeat all',
+        repeatOne: 'Repeat one',
+        shuffleOn: 'Shuffle on',
+        shuffleOff: 'Shuffle off',
+        audio: 'Audio',
+        noResults: 'No matching items found',
+        close: 'Close',
+        save: 'Save',
+        cancel: 'Cancel',
+        playlistName: 'Playlist name',
+        audioNote: 'Import MP3 or audio files from your device.',
+        noSongsYet: 'Your library is empty',
+        noVideosYet: 'No videos yet',
+        noFoldersYet: 'No folders yet',
+        grantFolderAccess: 'Select Folder (Scan)',
+        folderAccessDesc: 'Pick a folder on your device to automatically import all audio, video, and matching .lrc lyrics.',
+        addFolder: 'Add Folder',
+        rescanFolder: 'Add Another Folder',
+        importLyrics: 'Import .lrc lyrics',
+      }
+    };
+
+    const LANG_OPTIONS = [
+      { code: 'hi', label: 'हिंदी' },
+      { code: 'en', label: 'English' },
+      { code: 'ta', label: 'தமிழ்' },
+      { code: 'gu', label: 'ગુજરાતી' },
+      { code: 'mr', label: 'मराठी' },
+      { code: 'pa', label: 'ਪੰਜਾਬੀ' },
+    ];
+
+    function t(key) {
+      const lang = state.lang === 'hi' ? 'hi' : 'en';
+      return (I18N[lang] && I18N[lang][key]) || I18N.en[key] || key;
+    }
+
+    // =========================================================================
+    // Track Catalog (Songs & Videos visible in the user's screen recording)
+    // =========================================================================
+    const INITIAL_SONGS = [];
+
+    const INITIAL_VIDEOS = [];
+
+    const EQ_BANDS = [
+      { freq: 31, label: '31' },
+      { freq: 63, label: '63' },
+      { freq: 125, label: '125' },
+      { freq: 250, label: '250' },
+      { freq: 500, label: '500' },
+      { freq: 1000, label: '1K' },
+      { freq: 2000, label: '2K' },
+      { freq: 4000, label: '4K' },
+      { freq: 8000, label: '8K' },
+      { freq: 16000, label: '16K' },
+    ];
+
+    const EQ_PRESETS = {
+      Custom: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      'Bass booster': [8, 7, 5, 3, 0, 0, 0, 0, 0, 0],
+      'Vocal booster': [-2, -2, 0, 3, 5, 6, 4, 2, 0, -1],
+      'Treble booster': [0, 0, 0, 0, 0, 2, 4, 6, 8, 9],
+      Normal: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      Pop: [-1, 2, 4, 4, 2, 0, -1, 1, 2, 3],
+      'R&B': [3, 6, 5, 1, -2, -1, 2, 3, 4, 5],
+      Folk: [3, 2, 0, 1, 2, 1, 0, 2, 3, 2],
+      Dance: [5, 6, 3, 0, 1, 3, 4, 3, 2, 1],
+      Jazz: [3, 2, 1, 2, -1, -1, 0, 1, 2, 3],
+      Classic: [4, 3, 2, 1, 0, 0, 1, 2, 3, 4],
+      Latin: [4, 2, 0, -1, 0, 1, 3, 4, 5, 4],
+    };
+
+    const ACCENT_COLORS = [
+      { id: 'blue', hex: '#2589ff', soft: 'rgba(37, 137, 255, 0.2)' },
+      { id: 'green', hex: '#1db954', soft: 'rgba(29, 185, 84, 0.2)' },
+      { id: 'purple', hex: '#9b5de5', soft: 'rgba(155, 93, 229, 0.2)' },
+      { id: 'pink', hex: '#f15bb5', soft: 'rgba(241, 91, 181, 0.2)' },
+    ];
+
+    // =========================================================================
+    // Application State
+    // =========================================================================
+    const state = {
+      lang: 'hi',
+      tab: 'songs', // videos | songs | playlists | folders
+      sortBy: 'newest', // newest | mostPlayed | aToZ | artist | longestDuration
+      theme: 'dark', // dark | light | system
+      accent: '#2589ff',
+      songs: [],
+      videos: [],
+      hiddenIds: [],
+      deletedItems: [], // { item, type, deletedAt }
+      favorites: [],
+      recentlyPlayed: [],
+      playlists: [],
+      queue: [],
+      currentSongId: null,
+      isPlaying: false,
+      currentTime: 0,
+      speed: 1.0,
+      repeatMode: 'all', // off | all | one
+      shuffle: false,
+      eqEnabled: true,
+      eqPreset: 'Normal',
+      eqGains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      showVisualizer: false,
+      showFullLyrics: false,
+      activeFolder: null,
+      activePlaylistId: null,
+      activeVideoFolder: null,
+      // Settings
+      gapless: false,
+      crossfade: false,
+      playTogether: false,
+      newMediaNotif: true,
+      pushNotif: true,
+      sleepTimerMinutes: 0,
+      sleepTimerEnd: null,
+      playLastOneToEnd: false,
+      playtimeMusicSec: 0,
+      playtimeVideoSec: 0,
+      overlay: null, // null | player | eq | queue | settings | search | sort | hidden | deleted | videoPlayer | playlistPicker | songOptions | theme | sleep | playtime | backup | playback | notif | language | newPlaylist
+      previousOverlay: null,
+      optionsSongId: null,
+      pendingPlaylistSongId: null,
+      activeVideoId: null,
+      hiddenReturnTo: null,
+      searchQuery: '',
+    };
+
+    const validHexColorRe = /^#[0-9a-fA-F]{6}$/;
+    function applyValidatedState(data) {
+      if (!data || typeof data !== 'object') return false;
+      const strIdList = arr => [...new Set(arr.filter(id => typeof id === 'string' && id.length > 0))];
+      if (Array.isArray(data.favorites)) state.favorites = strIdList(data.favorites);
+      if (Array.isArray(data.recentlyPlayed)) state.recentlyPlayed = strIdList(data.recentlyPlayed).slice(0, 20);
+      if (Array.isArray(data.hiddenIds)) state.hiddenIds = strIdList(data.hiddenIds);
+      if (Array.isArray(data.playlists)) {
+        state.playlists = data.playlists
+          .filter(p => p && typeof p.id === 'string' && typeof p.name === 'string' && Array.isArray(p.songIds))
+          .map(p => ({ id: p.id, name: p.name.slice(0, 120), songIds: strIdList(p.songIds) }));
+      }
+      if (typeof data.eqEnabled === 'boolean') state.eqEnabled = data.eqEnabled;
+      if (typeof data.eqPreset === 'string' && EQ_PRESETS[data.eqPreset]) state.eqPreset = data.eqPreset;
+      if (Array.isArray(data.eqGains) && data.eqGains.length === EQ_BANDS.length) {
+        state.eqGains = data.eqGains.map(n => Math.max(-12, Math.min(12, Math.round(Number(n) || 0))));
+      }
+      ['gapless', 'crossfade', 'playTogether', 'newMediaNotif', 'pushNotif', 'shuffle'].forEach(k => {
+        if (typeof data[k] === 'boolean') state[k] = data[k];
+      });
+      if (['off', 'all', 'one'].includes(data.repeatMode)) state.repeatMode = data.repeatMode;
+      if (typeof data.speed === 'number' && Number.isFinite(data.speed)) {
+        state.speed = Math.max(0.5, Math.min(2.0, data.speed));
+      }
+      if (typeof data.playtimeMusicSec === 'number' && Number.isFinite(data.playtimeMusicSec)) {
+        state.playtimeMusicSec = Math.max(0, data.playtimeMusicSec);
+      }
+      if (typeof data.playtimeVideoSec === 'number' && Number.isFinite(data.playtimeVideoSec)) {
+        state.playtimeVideoSec = Math.max(0, data.playtimeVideoSec);
+      }
+      if (['newest', 'mostPlayed', 'aToZ', 'artist', 'longestDuration'].includes(data.sortBy)) state.sortBy = data.sortBy;
+      if (typeof data.lang === 'string' && LANG_OPTIONS.some(l => l.code === data.lang)) state.lang = data.lang;
+      if (['dark', 'light', 'system'].includes(data.theme)) state.theme = data.theme;
+      if (typeof data.accent === 'string' && (ACCENT_COLORS.some(c => c.hex === data.accent) || validHexColorRe.test(data.accent))) {
+        state.accent = data.accent;
+      }
+      if (data.songPlays && typeof data.songPlays === 'object') {
+        state.songs.forEach(s => {
+          const val = data.songPlays[s.id];
+          if (typeof val === 'number' && Number.isFinite(val) && val >= 0) s.plays = Math.floor(val);
+        });
+      }
+      return true;
+    }
+
+    // Restore persisted state safely
+    try {
+      const saved = localStorage.getItem('lark_player_state_v1');
+      if (saved) applyValidatedState(JSON.parse(saved));
+    } catch (e) {}
+
+    function saveState() {
+      try {
+        localStorage.setItem('lark_player_state_v1', JSON.stringify({
+          lang: state.lang,
+          theme: state.theme,
+          accent: state.accent,
+          favorites: state.favorites,
+          recentlyPlayed: state.recentlyPlayed,
+          playlists: state.playlists,
+          hiddenIds: state.hiddenIds,
+          eqEnabled: state.eqEnabled,
+          eqPreset: state.eqPreset,
+          eqGains: state.eqGains,
+          gapless: state.gapless,
+          crossfade: state.crossfade,
+          playTogether: state.playTogether,
+          newMediaNotif: state.newMediaNotif,
+          pushNotif: state.pushNotif,
+          playtimeMusicSec: state.playtimeMusicSec,
+          playtimeVideoSec: state.playtimeVideoSec,
+          sortBy: state.sortBy,
+          repeatMode: state.repeatMode,
+          shuffle: state.shuffle,
+          speed: state.speed,
+          songPlays: Object.fromEntries(state.songs.map(s => [s.id, s.plays || 0])),
+        }));
+      } catch (e) {}
+    }
+
+    // =========================================================================
+    // Audio Engine: Real HTMLAudio (for uploaded files) + Web Audio Synth Demo
+    // Routed through a real 10-band BiquadFilterNode Equalizer!
+    // =========================================================================
+    let audioCtx = null;
+    let masterGain = null;
+    let synthBus = null;
+    let analyser = null;
+    let eqFilters = [];
+    let realAudioEl = new Audio();
+    realAudioEl.preload = 'metadata';
+    let realAudioSource = null;
+    let pendingSeekHandler = null;
+    let playtimeSaveCounter = 0;
+    let shuffleHistory = [];
+    let lastSleepBadgeText = null;
+    let lastRenderedOverlay = null;
+
+    realAudioEl.addEventListener('loadedmetadata', () => {
+      const current = getCurrentSong();
+      if (current && current.localUrl && !Number.isNaN(realAudioEl.duration) && realAudioEl.duration > 0) {
+        current.duration = Math.floor(realAudioEl.duration);
+        updateProgressUI();
+      }
+    });
+
+    realAudioEl.addEventListener('play', () => {
+      const current = getCurrentSong();
+      if (current && current.localUrl && !state.isPlaying) {
+        state.isPlaying = true;
+        updateMiniPlayer();
+        syncPlayerPlayStateUI();
+      }
+    });
+
+    realAudioEl.addEventListener('pause', () => {
+      const current = getCurrentSong();
+      if (current && current.localUrl && state.isPlaying && !realAudioEl.ended) {
+        state.isPlaying = false;
+        if (tickInterval) { clearInterval(tickInterval); tickInterval = null; }
+        updateMiniPlayer();
+        syncPlayerPlayStateUI();
+      }
+    });
+
+    realAudioEl.addEventListener('ended', () => {
+      const current = getCurrentSong();
+      if (current && current.localUrl && state.isPlaying) {
+        handleTrackEnded();
+      }
+    });
+    let synthInterval = null;
+    let tickInterval = null;
+    let visualizerRAF = null;
+
+    function ensureAudioCtx() {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        audioCtx = new AC();
+        masterGain = audioCtx.createGain();
+        masterGain.gain.value = 1.0;
+        synthBus = audioCtx.createGain();
+        synthBus.gain.value = 0.25;
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 64;
+
+        // Build 10-band peaking EQ chain
+        eqFilters = EQ_BANDS.map(b => {
+          const f = audioCtx.createBiquadFilter();
+          f.type = 'peaking';
+          f.frequency.value = b.freq;
+          f.Q.value = 1.4;
+          f.gain.value = state.eqEnabled ? (state.eqGains[EQ_BANDS.indexOf(b)] || 0) : 0;
+          return f;
+        });
+
+        synthBus.connect(eqFilters[0]);
+        for (let i = 0; i < eqFilters.length - 1; i++) {
+          eqFilters[i].connect(eqFilters[i + 1]);
+        }
+        eqFilters[eqFilters.length - 1].connect(masterGain);
+        masterGain.connect(analyser);
+        analyser.connect(audioCtx.destination);
+
+        if (!realAudioSource) {
+          try {
+            realAudioSource = audioCtx.createMediaElementSource(realAudioEl);
+            realAudioSource.connect(eqFilters[0]);
+          } catch (err) {}
+        }
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+    }
+
+    function applyEqToFilters() {
+      if (!eqFilters.length || !audioCtx) return;
+      eqFilters.forEach((f, idx) => {
+        f.gain.setTargetAtTime(state.eqEnabled ? (state.eqGains[idx] || 0) : 0, audioCtx.currentTime, 0.04);
+      });
+    }
+
+    function playSynthChord(song, step) {
+      if (!audioCtx || !eqFilters.length) return;
+      const base = song.baseFreq || 220;
+      const progressions = [
+        [1, 1.189, 1.498, 2],      // minor chord
+        [0.891, 1.122, 1.335, 1.782], // bVII major
+        [0.794, 1, 1.189, 1.498],  // bVI
+        [0.944, 1.189, 1.414, 1.888], // v
+      ];
+      const chord = progressions[step % progressions.length];
+      const now = audioCtx.currentTime;
+      const dur = Math.max(0.6, (60 / (song.tempo || 96)) * 2 / state.speed);
+
+      chord.forEach((ratio, i) => {
+        const osc = audioCtx.createOscillator();
+        const noteGain = audioCtx.createGain();
+        osc.type = i === 0 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(base * ratio, now);
+
+        noteGain.gain.setValueAtTime(0.0001, now);
+        noteGain.gain.exponentialRampToValueAtTime(i === 0 ? 0.16 : 0.08, now + 0.08);
+        noteGain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+        osc.connect(noteGain);
+        noteGain.connect(synthBus || eqFilters[0]);
+        osc.start(now);
+        osc.stop(now + dur + 0.05);
+      });
+    }
+
+    function stopAudioEngine() {
+      if (synthInterval) {
+        clearInterval(synthInterval);
+        synthInterval = null;
+      }
+      if (tickInterval) {
+        clearInterval(tickInterval);
+        tickInterval = null;
+      }
+      realAudioEl.pause();
+    }
+
+    function startPlaybackEngine() {
+      stopAudioEngine();
+      const song = getCurrentSong();
+      if (!song) return;
+
+      ensureAudioCtx();
+      applyEqToFilters();
+
+      if (pendingSeekHandler) {
+        realAudioEl.removeEventListener('loadedmetadata', pendingSeekHandler);
+        pendingSeekHandler = null;
+      }
+      if (song.localUrl) {
+        const targetId = song.id;
+        const seekAndPlay = () => {
+          pendingSeekHandler = null;
+          if (state.currentSongId !== targetId || !state.isPlaying) return;
+          if (state.currentTime > 0 && !Number.isNaN(realAudioEl.duration) && realAudioEl.duration > 0) {
+            if (Math.abs(realAudioEl.currentTime - state.currentTime) > 1.2) {
+              realAudioEl.currentTime = Math.min(state.currentTime, realAudioEl.duration);
+            }
+          }
+          realAudioEl.playbackRate = state.speed;
+          realAudioEl.play().catch(() => {});
+        };
+        if (realAudioEl.getAttribute('src') !== song.localUrl) {
+          realAudioEl.src = song.localUrl;
+          pendingSeekHandler = seekAndPlay;
+          realAudioEl.addEventListener('loadedmetadata', seekAndPlay, { once: true });
+        } else if (realAudioEl.readyState >= 1) {
+          seekAndPlay();
+        } else {
+          pendingSeekHandler = seekAndPlay;
+          realAudioEl.addEventListener('loadedmetadata', seekAndPlay, { once: true });
+        }
+      } else {
+        let step = Math.floor(state.currentTime / 1.5);
+        playSynthChord(song, step++);
+        const beatMs = Math.max(700, Math.round((60 / (song.tempo || 96)) * 2000 / state.speed));
+        synthInterval = setInterval(() => {
+          if (!state.isPlaying) return;
+          playSynthChord(song, step++);
+        }, beatMs);
+      }
+
+      tickInterval = setInterval(() => {
+        if (!state.isPlaying) return;
+        const current = getCurrentSong();
+        if (!current) return;
+
+        if (current.localUrl && !Number.isNaN(realAudioEl.duration)) {
+          state.currentTime = realAudioEl.currentTime;
+          current.duration = Math.floor(realAudioEl.duration) || current.duration;
+        } else {
+          state.currentTime += 0.5 * state.speed;
+        }
+
+        state.playtimeMusicSec += 0.5;
+        playtimeSaveCounter += 1;
+        if (playtimeSaveCounter >= 20) {
+          playtimeSaveCounter = 0;
+          saveState();
+        }
+        checkSleepTimer();
+
+        if (!current.localUrl && state.currentTime >= current.duration) {
+          handleTrackEnded();
+        } else {
+          updateProgressUI();
+        }
+      }, 500);
+    }
+
+    function updateSleepBadge() {
+      const badge = document.getElementById('sleepStatusBadge');
+      if (!badge) return;
+      let nextText = '';
+      if (state.sleepTimerEnd === 'LAST_TRACK') {
+        nextText = t('playLastEnd');
+      } else if (state.sleepTimerEnd) {
+        const remain = state.sleepTimerEnd - Date.now();
+        if (remain > 0) nextText = `⏱ ${Math.ceil(remain / 60000)}m`;
+      }
+      if (nextText === lastSleepBadgeText) return;
+      lastSleepBadgeText = nextText;
+      badge.textContent = nextText;
+      badge.classList.toggle('hidden', !nextText);
+    }
+
+    function handleTrackEnded() {
+      if (state.sleepTimerEnd === 'LAST_TRACK') {
+        state.isPlaying = false;
+        state.sleepTimerEnd = null;
+        state.sleepTimerMinutes = 0;
+        stopAudioEngine();
+        updateSleepBadge();
+        saveState();
+        renderAll();
+        showToast('Sleep timer stopped playback');
+        return;
+      }
+      if (state.repeatMode === 'one') {
+        state.currentTime = 0;
+        startPlaybackEngine();
+        updateProgressUI();
+      } else {
+        playNext(true);
+      }
+    }
+
+    function checkSleepTimer() {
+      if (!state.sleepTimerEnd || state.sleepTimerEnd === 'LAST_TRACK') {
+        updateSleepBadge();
+        return;
+      }
+      const remain = state.sleepTimerEnd - Date.now();
+      if (remain <= 0) {
+        if (state.playLastOneToEnd) {
+          state.sleepTimerEnd = 'LAST_TRACK';
+          updateSleepBadge();
+        } else {
+          state.isPlaying = false;
+          state.sleepTimerEnd = null;
+          state.sleepTimerMinutes = 0;
+          stopAudioEngine();
+          updateSleepBadge();
+          saveState();
+          renderAll();
+          showToast('Sleep timer ended');
+        }
+      } else {
+        updateSleepBadge();
+      }
+    }
+
+    // Keep sleep timer badge & expiration active even when playback is paused
+    setInterval(() => {
+      if (state.sleepTimerEnd) checkSleepTimer();
+    }, 15000);
+
+    // =========================================================================
+    // Helpers
+    // =========================================================================
+    function parseLrcText(raw) {
+      const timed = [];
+      const plain = [];
+      const timeRe = /\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
+      for (const rawLine of String(raw || '').split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (!line) continue;
+        if (/^\[(ti|ar|al|by|offset|length):/i.test(line)) continue;
+        const matches = [...line.matchAll(timeRe)];
+        const text = line.replace(timeRe, '').trim();
+        if (!text) continue;
+        if (matches.length) {
+          for (const m of matches) {
+            const min = parseInt(m[1], 10);
+            const sec = parseInt(m[2], 10);
+            const frac = m[3] ? parseInt(m[3].padEnd(3, '0').slice(0, 3), 10) / 1000 : 0;
+            timed.push({ time: min * 60 + sec + frac, text });
+          }
+        } else {
+          plain.push(text);
+        }
+      }
+      if (timed.length) {
+        timed.sort((a, b) => a.time - b.time);
+        return { lyrics: timed.map(t => t.text), syncedLyrics: timed };
+      }
+      return { lyrics: plain, syncedLyrics: null };
+    }
+
+    function getActiveLyricLine(song, currentTime) {
+      if (song.syncedLyrics && song.syncedLyrics.length) {
+        let active = song.syncedLyrics[0].text;
+        for (const item of song.syncedLyrics) {
+          if (currentTime >= item.time) active = item.text;
+          else break;
+        }
+        return active;
+      }
+      if (!song.lyrics || !song.lyrics.length) return song.artist || '';
+      const lineIdx = Math.floor((currentTime / (song.duration || 1)) * song.lyrics.length) % song.lyrics.length;
+      return song.lyrics[lineIdx];
+    }
+
+    function formatTime(sec) {
+      sec = Math.max(0, Math.floor(sec || 0));
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+      return `${m}:${String(s).padStart(2, '0')}`;
+    }
+
+    function getCurrentSong() {
+      return state.songs.find(s => s.id === state.currentSongId) || state.songs[0] || null;
+    }
+
+    function getVisibleSongs() {
+      const hiddenSet = new Set(state.hiddenIds);
+      let list = state.songs.filter(s => !hiddenSet.has(s.id));
+      if (state.sortBy === 'mostPlayed') list.sort((a, b) => b.plays - a.plays);
+      else if (state.sortBy === 'aToZ') list.sort((a, b) => a.title.localeCompare(b.title));
+      else if (state.sortBy === 'artist') list.sort((a, b) => a.artist.localeCompare(b.artist));
+      else if (state.sortBy === 'longestDuration') list.sort((a, b) => b.duration - a.duration);
+      else list.sort((a, b) => b.addedAt - a.addedAt);
+      return list;
+    }
+
+    function getVisibleVideos() {
+      const hiddenSet = new Set(state.hiddenIds);
+      return state.videos.filter(v => !hiddenSet.has(v.id));
+    }
+
+    function artStyle(colors) {
+      const c1 = (colors && colors[0]) || '#2589ff';
+      const c2 = (colors && colors[1]) || '#10223d';
+      return `background: linear-gradient(135deg, ${c1} 0%, ${c2} 100%);`;
+    }
+
+    function escHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function initials(title) {
+      return (title || '♪').replace(/[^a-zA-Z0-9\u0900-\u097F\s]/g, '').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '♪';
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('hidden'), 2400);
+    }
+
+    const systemThemeMQ = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
+    if (systemThemeMQ && systemThemeMQ.addEventListener) {
+      systemThemeMQ.addEventListener('change', () => {
+        if (state.theme === 'system') applyTheme();
+      });
+    }
+
+    function applyTheme() {
+      const root = document.documentElement;
+      root.lang = state.lang || 'hi';
+      let isLight = state.theme === 'light';
+      if (state.theme === 'system') {
+        isLight = !!(systemThemeMQ && systemThemeMQ.matches);
+      }
+      root.classList.toggle('light', isLight);
+      root.classList.toggle('dark', !isLight);
+      root.style.setProperty('--accent', state.accent);
+      const found = ACCENT_COLORS.find(c => c.hex === state.accent);
+      root.style.setProperty('--accent-soft', found ? found.soft : 'rgba(37,137,255,0.2)');
+
+      const current = getCurrentSong();
+      if (current) {
+        root.style.setProperty('--now-playing-bg', current.bgTint || '#1e3112');
+      }
+    }
+
+    // =========================================================================
+    // Playback Actions
+    // =========================================================================
+    function playSong(songId, openOverlay = false) {
+      const song = state.songs.find(s => s.id === songId);
+      if (!song) return;
+      const isNew = state.currentSongId !== songId;
+      state.currentSongId = songId;
+      if (isNew) {
+        state.currentTime = 0;
+        song.plays = (song.plays || 0) + 1;
+        state.recentlyPlayed = [songId, ...state.recentlyPlayed.filter(id => id !== songId)].slice(0, 20);
+      }
+      state.isPlaying = true;
+      if (!state.queue.includes(songId)) state.queue.unshift(songId);
+      if (openOverlay) state.overlay = 'player';
+      applyTheme();
+      startPlaybackEngine();
+      saveState();
+      renderAll();
+    }
+
+    function syncPlayerPlayStateUI() {
+      if (state.overlay === 'player') {
+        const pBtn = document.getElementById('playerPlayBtn');
+        if (pBtn) {
+          pBtn.innerHTML = state.isPlaying
+            ? `<svg class="w-8 h-8" fill="currentColor" viewBox="0 0 24 24"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>`
+            : `<svg class="w-8 h-8 ml-1" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>`;
+        }
+        const art = document.getElementById('playerArtCard');
+        if (art) {
+          art.classList.toggle('scale-100', state.isPlaying);
+          art.classList.toggle('scale-95', !state.isPlaying);
+          art.classList.toggle('opacity-90', !state.isPlaying);
+        }
+        if (state.showVisualizer) {
+          cancelAnimationFrame(visualizerRAF);
+          startVisualizerLoop();
+        }
+      } else if (state.overlay === 'eq') {
+        const eqBtn = document.getElementById('eqPlayBtn');
+        if (eqBtn) eqBtn.textContent = state.isPlaying ? '⏸' : '▶';
+      }
+    }
+
+    function togglePlay() {
+      if (!getCurrentSong()) return;
+      state.isPlaying = !state.isPlaying;
+      if (state.isPlaying) {
+        startPlaybackEngine();
+      } else {
+        stopAudioEngine();
+      }
+      updateMiniPlayer();
+      syncPlayerPlayStateUI();
+    }
+
+    function playNext(auto = false) {
+      const q = state.queue.filter(id => !state.hiddenIds.includes(id));
+      if (!q.length) {
+        state.isPlaying = false;
+        stopAudioEngine();
+        renderAll();
+        return;
+      }
+      if (state.shuffle) {
+        if (state.currentSongId) {
+          shuffleHistory.push(state.currentSongId);
+          if (shuffleHistory.length > 50) shuffleHistory.shift();
+        }
+        const pool = q.length > 1 ? q.filter(id => id !== state.currentSongId) : q;
+        const nextIdx = Math.floor(Math.random() * pool.length);
+        playSong(pool[nextIdx]);
+        return;
+      }
+      const idx = q.indexOf(state.currentSongId);
+      if (idx === -1 || idx === q.length - 1) {
+        if (state.repeatMode === 'all' || !auto) {
+          playSong(q[0]);
+        } else {
+          state.isPlaying = false;
+          state.currentTime = 0;
+          stopAudioEngine();
+          renderAll();
+        }
+      } else {
+        playSong(q[idx + 1]);
+      }
+    }
+
+    function playPrev() {
+      if (state.currentTime > 4) {
+        state.currentTime = 0;
+        const cur = getCurrentSong();
+        if (cur && cur.localUrl) realAudioEl.currentTime = 0;
+        updateProgressUI();
+        return;
+      }
+      const q = state.queue.filter(id => !state.hiddenIds.includes(id));
+      if (!q.length) return;
+      if (state.shuffle && shuffleHistory.length) {
+        while (shuffleHistory.length) {
+          const prevId = shuffleHistory.pop();
+          if (q.includes(prevId)) {
+            playSong(prevId);
+            return;
+          }
+        }
+      }
+      const idx = q.indexOf(state.currentSongId);
+      const prevIdx = idx <= 0 ? q.length - 1 : idx - 1;
+      playSong(q[prevIdx]);
+    }
+
+    function toggleFavorite(songId) {
+      if (!songId) return;
+      const isFav = !state.favorites.includes(songId);
+      if (isFav) state.favorites.push(songId);
+      else state.favorites = state.favorites.filter(id => id !== songId);
+      saveState();
+
+      // If viewing Favorites playlist, re-render the list cleanly while keeping scroll
+      if (state.tab === 'playlists' && state.activePlaylistId === 'fav') {
+        renderMainContent();
+      } else {
+        // Update matching heart buttons in place without full DOM teardown
+        document.querySelectorAll(`[data-fav-song="${CSS.escape(songId)}"]`).forEach(btn => {
+          btn.classList.toggle('text-rose-500', isFav);
+          btn.classList.toggle('text-[var(--text-muted)]', !isFav);
+          const svg = btn.querySelector('svg');
+          if (svg) svg.setAttribute('fill', isFav ? 'currentColor' : 'none');
+        });
+      }
+      updateMiniPlayer();
+      if (state.overlay === 'player' && state.currentSongId === songId) {
+        const pFav = document.getElementById('playerFavBtn');
+        if (pFav) {
+          pFav.classList.toggle('text-rose-400', isFav);
+          pFav.classList.toggle('text-white/80', !isFav);
+          const svg = pFav.querySelector('svg');
+          if (svg) svg.setAttribute('fill', isFav ? 'currentColor' : 'none');
+        }
+      }
+    }
+
+    // =========================================================================
+    // Rendering: Tabs, Main Views, Mini Player
+    // =========================================================================
+    function renderTabs() {
+      const icons = {
+        videos: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3V9Z" fill="currentColor" stroke="none"/></svg>`,
+        songs: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`,
+        playlists: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 6h14M3 12h14M3 18h10M18 14v7m0 0-2.5-2.5M18 21l2.5-2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+        folders: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg>`,
+      };
+      document.querySelectorAll('.nav-tab').forEach(btn => {
+        const tab = btn.dataset.tab;
+        const active = state.tab === tab;
+        btn.className = `nav-tab shrink-0 flex items-center gap-1.5 px-4 py-1.5 rounded-full text-sm font-semibold transition ${
+          active
+            ? 'text-white shadow-sm'
+            : 'bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-main)]'
+        }`;
+        btn.style.background = active ? state.accent : '';
+        btn.innerHTML = `${icons[tab]}<span>${t(tab)}</span>`;
+      });
+    }
+
+    function renderSongRow(song) {
+      const isCurrent = song.id === state.currentSongId;
+      const isFav = state.favorites.includes(song.id);
+      return `
+        <div role="button" tabindex="0" class="group flex items-center gap-3 px-2 py-2.5 rounded-xl hover:bg-[var(--bg-surface)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] transition cursor-pointer" data-play-song="${song.id}" aria-label="Play ${escHtml(song.title)} by ${escHtml(song.artist)}">
+          <div class="relative w-12 h-12 rounded-lg overflow-hidden shrink-0 flex items-center justify-center text-white font-bold text-xs shadow" style="${artStyle(song.colors)}">
+            ${isCurrent && state.isPlaying
+              ? `<div class="flex items-end gap-0.5 text-white"><span class="eq-bar"></span><span class="eq-bar"></span><span class="eq-bar"></span></div>`
+              : `<span>${initials(song.title)}</span>`
+            }
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="text-[15px] font-semibold truncate" style="color: ${isCurrent ? state.accent : 'var(--text-main)'};">${escHtml(song.title)}</div>
+            <div class="flex items-center gap-1.5 mt-0.5 text-xs text-[var(--text-muted)] truncate">
+              ${song.hasLyrics ? `<span class="px-1.5 py-[1px] rounded text-[9px] font-bold tracking-wider border border-[var(--border-color)] bg-[var(--bg-surface-2)] text-[var(--text-main)]">LYRICS</span>` : ''}
+              <span class="truncate">${escHtml(song.artist)} · ${formatTime(song.duration)}</span>
+            </div>
+          </div>
+          <button class="p-2 rounded-full hover:bg-[var(--bg-surface-2)] ${isFav ? 'text-rose-500' : 'text-[var(--text-muted)]'} transition" data-fav-song="${song.id}" title="Favorite" aria-label="Toggle favorite for ${escHtml(song.title)}">
+            <svg class="w-5 h-5" fill="${isFav ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path d="M12 21s-7-4.5-9.5-8.5C.8 9.2 2.4 5.5 6 4.7c2-.4 4 .5 6 2.6 2-2.1 4-3 6-2.6 3.6.8 5.2 4.5 3.5 7.8C19 16.5 12 21 12 21Z" />
+            </svg>
+          </button>
+          <button class="p-2 rounded-full hover:bg-[var(--bg-surface-2)] text-[var(--text-muted)] transition" data-opts-song="${song.id}" title="Options" aria-label="More options for ${escHtml(song.title)}">
+            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+              <circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/>
+            </svg>
+          </button>
+        </div>
+      `;
+    }
+
+    function renderMainContent() {
+      const container = document.getElementById('mainContent');
+      const prevScroll = container.scrollTop;
+      if (state.tab === 'songs') {
+        const songs = getVisibleSongs();
+        container.innerHTML = `
+          <div class="flex items-center justify-between mb-2 px-1">
+            <span class="text-xs font-medium text-[var(--text-muted)]">${songs.length} ${t('songsFound')}</span>
+            ${songs.length ? `<button id="shuffleAllBtn" class="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-2)] transition" style="color: ${state.accent};">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              Shuffle
+            </button>` : ''}
+          </div>
+          ${songs.length ? `
+            <div class="divide-y divide-[var(--border-color)]/40">
+              ${songs.map(renderSongRow).join('')}
+            </div>
+          ` : `
+            <div class="py-12 px-4 text-center rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-color)]">
+              <div class="text-3xl mb-2">🎵</div>
+              <p class="text-sm font-semibold text-[var(--text-main)]">${t('noSongsYet')}</p>
+              <div class="mt-4 flex flex-wrap items-center justify-center gap-2">
+                ${state.hiddenIds.length ? `<button id="songsOpenHidden" class="px-4 py-1.5 rounded-full text-xs font-semibold bg-[var(--bg-surface-2)] hover:opacity-90 transition">${t('hiddenFiles')} (${state.hiddenIds.length})</button>` : ''}
+                ${state.deletedItems.length ? `<button data-settings-nav="deleted" class="px-4 py-1.5 rounded-full text-xs font-semibold bg-[var(--bg-surface-2)] hover:opacity-90 transition">${t('recentlyDeleted')} (${state.deletedItems.length})</button>` : ''}
+              </div>
+            </div>
+          `}
+          <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <button id="addLocalAudioBtn" class="w-full flex items-center gap-3 px-4 py-3.5 rounded-2xl bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-2)] border border-[var(--border-color)] transition text-left">
+              <div class="w-10 h-10 rounded-xl bg-[var(--bg-surface-2)] flex items-center justify-center text-[var(--text-main)] shrink-0">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke-linecap="round"/></svg>
+              </div>
+              <div class="min-w-0">
+                <div class="text-sm font-semibold truncate">${t('addMoreMusic')}</div>
+                <div class="text-xs text-[var(--text-muted)] truncate">${t('audioNote')}</div>
+              </div>
+            </button>
+            <button id="openFolderAccessBtn" class="w-full flex items-center gap-3 px-4 py-3.5 rounded-2xl bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-2)] border border-[var(--border-color)] transition text-left">
+              <div class="w-10 h-10 rounded-xl flex items-center justify-center text-white shrink-0" style="background:${state.accent};">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg>
+              </div>
+              <div class="min-w-0">
+                <div class="text-sm font-semibold truncate">${t('grantFolderAccess')}</div>
+                <div class="text-xs text-[var(--text-muted)] truncate">Audio + Video + .lrc</div>
+              </div>
+            </button>
+          </div>
+        `;
+      } else if (state.tab === 'videos') {
+        const videos = getVisibleVideos();
+        if (state.activeVideoFolder) {
+          const folderVids = videos.filter(v => v.folder === state.activeVideoFolder);
+          container.innerHTML = `
+            <div class="flex items-center gap-2 mb-3">
+              <button id="backVideoFolders" class="p-2 rounded-full bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-2)]">←</button>
+              <h2 class="text-base font-bold">${escHtml(state.activeVideoFolder)} (${folderVids.length})</h2>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              ${folderVids.map(renderVideoCard).join('')}
+            </div>
+          `;
+        } else {
+          const folders = [...new Set(videos.map(v => v.folder))];
+          container.innerHTML = `
+            <div class="flex items-center justify-between mb-3 px-1">
+              <span class="text-xs font-semibold text-[var(--text-muted)]">${videos.length} ${t('videos')}</span>
+              <div class="flex items-center gap-2">
+                <button id="openFolderAccessBtn" class="px-3 py-1.5 rounded-full text-xs font-semibold text-white transition" style="background:${state.accent};">📁 ${t('addFolder')}</button>
+                <button id="addLocalVideoBtn" class="px-3 py-1.5 rounded-full text-xs font-semibold bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-2)] transition">+ ${t('addLocalVideo')}</button>
+              </div>
+            </div>
+            <div class="flex gap-2 overflow-x-auto no-scrollbar pb-3">
+              ${folders.map(f => {
+                const count = videos.filter(v => v.folder === f).length;
+                return `<button data-open-vfolder="${escHtml(f)}" class="shrink-0 flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-2)] border border-[var(--border-color)] text-xs font-semibold">
+                  <span>📁</span><span>${escHtml(f)}</span><span class="text-[var(--text-muted)]">${count}</span>
+                </button>`;
+              }).join('')}
+            </div>
+            ${videos.length ? `
+              <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                ${videos.map(renderVideoCard).join('')}
+              </div>
+            ` : `
+              <div class="py-12 px-4 text-center rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-color)]">
+                <div class="text-3xl mb-2">🎬</div>
+                <p class="text-sm font-semibold text-[var(--text-main)]">${t('noVideosYet')}</p>
+                <p class="text-xs text-[var(--text-muted)] mt-1">${t('addLocalVideo')}</p>
+              </div>
+            `}
+            <div class="mt-6 text-center">
+              <button id="videosOpenHidden" class="px-4 py-2 rounded-full text-xs font-semibold bg-[var(--bg-surface)] border border-[var(--border-color)] hover:bg-[var(--bg-surface-2)] transition">
+                ${t('viewHiddenFiles')}
+              </button>
+            </div>
+          `;
+        }
+      } else if (state.tab === 'playlists') {
+        if (state.activePlaylistId) {
+          let title = '';
+          let songIds = [];
+          if (state.activePlaylistId === 'fav') {
+            title = t('favorites');
+            songIds = state.favorites;
+          } else if (state.activePlaylistId === 'recent') {
+            title = t('recentlyPlayed');
+            songIds = state.recentlyPlayed;
+          } else {
+            const pl = state.playlists.find(p => p.id === state.activePlaylistId);
+            title = pl ? pl.name : '';
+            songIds = pl ? pl.songIds : [];
+          }
+          const hiddenSet = new Set(state.hiddenIds);
+          const songs = songIds.filter(id => !hiddenSet.has(id)).map(id => state.songs.find(s => s.id === id)).filter(Boolean);
+          container.innerHTML = `
+            <div class="flex items-center gap-3 mb-4">
+              <button id="backPlaylists" class="p-2 rounded-full bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-2)]">←</button>
+              <div>
+                <h2 class="text-lg font-bold">${escHtml(title)}</h2>
+                <p class="text-xs text-[var(--text-muted)]">${songs.length} ${t('songs')}</p>
+              </div>
+            </div>
+            ${songs.length ? songs.map(renderSongRow).join('') : `<div class="py-12 text-center text-sm text-[var(--text-muted)]">${t('noResults')}</div>`}
+          `;
+        } else {
+          container.innerHTML = `
+            <button id="createPlaylistBtn" class="w-full mb-4 flex items-center gap-3 px-4 py-3.5 rounded-2xl bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-2)] border border-[var(--border-color)] transition">
+              <div class="w-10 h-10 rounded-xl flex items-center justify-center text-white font-bold" style="background:${state.accent};">+</div>
+              <span class="text-sm font-semibold">${t('createPlaylist')}</span>
+            </button>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button data-open-pl="fav" class="flex items-center gap-3 p-3.5 rounded-2xl bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-2)] border border-[var(--border-color)] text-left transition">
+                <div class="w-12 h-12 rounded-xl bg-gradient-to-br from-rose-500 to-pink-700 flex items-center justify-center text-white text-xl">♥</div>
+                <div>
+                  <div class="text-sm font-bold">${t('favorites')}</div>
+                  <div class="text-xs text-[var(--text-muted)]">${state.favorites.length} ${t('songs')}</div>
+                </div>
+              </button>
+              <button data-open-pl="recent" class="flex items-center gap-3 p-3.5 rounded-2xl bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-2)] border border-[var(--border-color)] text-left transition">
+                <div class="w-12 h-12 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-700 flex items-center justify-center text-white text-xl">◷</div>
+                <div>
+                  <div class="text-sm font-bold">${t('recentlyPlayed')}</div>
+                  <div class="text-xs text-[var(--text-muted)]">${state.recentlyPlayed.length} ${t('songs')}</div>
+                </div>
+              </button>
+              ${state.playlists.map(pl => `
+                <button data-open-pl="${pl.id}" class="flex items-center gap-3 p-3.5 rounded-2xl bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-2)] border border-[var(--border-color)] text-left transition">
+                  <div class="w-12 h-12 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center text-white text-lg font-bold">${initials(pl.name)}</div>
+                  <div class="min-w-0">
+                    <div class="text-sm font-bold truncate">${escHtml(pl.name)}</div>
+                    <div class="text-xs text-[var(--text-muted)]">${pl.songIds.length} ${t('songs')}</div>
+                  </div>
+                </button>
+              `).join('')}
+            </div>
+          `;
+        }
+      } else if (state.tab === 'folders') {
+        const songs = getVisibleSongs();
+        if (state.activeFolder) {
+          const list = songs.filter(s => s.folder === state.activeFolder);
+          container.innerHTML = `
+            <div class="flex items-center gap-3 mb-4">
+              <button id="backFolders" class="p-2 rounded-full bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-2)]">←</button>
+              <div>
+                <h2 class="text-lg font-bold">${escHtml(state.activeFolder)}</h2>
+                <p class="text-xs text-[var(--text-muted)]">${list.length} ${t('songs')}</p>
+              </div>
+            </div>
+            ${list.map(renderSongRow).join('')}
+          `;
+        } else {
+          const folders = [...new Set(songs.map(s => s.folder))];
+          const grantCard = `
+            <button id="openFolderAccessBtn" class="w-full mb-4 flex items-center gap-3.5 p-4 rounded-2xl bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-2)] border border-[var(--border-color)] text-left transition">
+              <div class="w-11 h-11 rounded-xl flex items-center justify-center text-white text-xl shrink-0" style="background:${state.accent};">📁</div>
+              <div class="flex-1 min-w-0">
+                <div class="text-sm font-bold">${folders.length ? t('rescanFolder') : t('grantFolderAccess')}</div>
+                <div class="text-xs text-[var(--text-muted)] mt-0.5">${t('folderAccessDesc')}</div>
+              </div>
+              <span class="text-[var(--text-muted)] text-lg">›</span>
+            </button>
+          `;
+          container.innerHTML = folders.length ? `
+            ${grantCard}
+            <div class="text-xs font-semibold text-[var(--text-muted)] mb-2 px-1">Internal storage</div>
+            <div class="space-y-2.5">
+              ${folders.map(f => {
+                const count = songs.filter(s => s.folder === f).length;
+                return `
+                  <button data-open-folder="${escHtml(f)}" class="w-full flex items-center gap-3.5 p-3.5 rounded-2xl bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-2)] border border-[var(--border-color)] text-left transition">
+                    <div class="w-11 h-11 rounded-xl bg-[var(--bg-surface-2)] flex items-center justify-center text-xl">📁</div>
+                    <div class="flex-1 min-w-0">
+                      <div class="text-sm font-bold">${escHtml(f)}</div>
+                      <div class="text-xs text-[var(--text-muted)]">${count} ${t('songs')}</div>
+                    </div>
+                    <span class="text-[var(--text-muted)] text-lg">›</span>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          ` : `
+            ${grantCard}
+            <div class="py-10 px-4 text-center rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-color)]">
+              <div class="text-3xl mb-2">📂</div>
+              <p class="text-sm font-semibold text-[var(--text-main)]">${t('noFoldersYet')}</p>
+            </div>
+          `;
+        }
+      }
+    }
+
+    function restoreMainScroll(prevScroll) {
+      const container = document.getElementById('mainContent');
+      if (container) container.scrollTop = prevScroll;
+    }
+
+    function renderVideoCard(v) {
+      return `
+        <button data-play-video="${v.id}" class="text-left group focus:outline-none">
+          <div class="relative aspect-video rounded-xl overflow-hidden shadow-md border border-[var(--border-color)] flex items-center justify-center" style="${artStyle(v.colors)}">
+            <div class="w-9 h-9 rounded-full bg-black/45 backdrop-blur flex items-center justify-center text-white group-hover:scale-110 transition">
+              <svg class="w-4 h-4 ml-0.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+            </div>
+            <span class="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/70 text-[10px] font-semibold text-white">${formatTime(v.duration)}</span>
+          </div>
+          <div class="mt-1.5 text-xs font-semibold truncate text-[var(--text-main)]">${escHtml(v.title)}</div>
+          <div class="text-[11px] text-[var(--text-muted)]">${escHtml(v.res)} | ${escHtml(v.folder)}</div>
+        </button>
+      `;
+    }
+
+    function updateMiniPlayer() {
+      const miniEl = document.getElementById('miniPlayer');
+      const song = getCurrentSong();
+      if (!song) {
+        if (miniEl) miniEl.classList.add('hidden');
+        return;
+      }
+      if (miniEl) miniEl.classList.remove('hidden');
+      const inner = document.getElementById('miniPlayerInner');
+      inner.style.background = `linear-gradient(90deg, ${song.bgTint} 0%, ${song.colors[0]}cc 100%)`;
+
+      const art = document.getElementById('miniArt');
+      art.style = artStyle(song.colors);
+      art.innerHTML = song.title ? initials(song.title) : '♪';
+
+      document.getElementById('miniTitle').textContent = song.title;
+      document.getElementById('miniArtist').textContent = song.artist;
+
+      const favBtn = document.getElementById('miniFavBtn');
+      const isFav = state.favorites.includes(song.id);
+      favBtn.innerHTML = `<svg class="w-5 h-5" fill="${isFav ? '#fb7185' : 'none'}" stroke="${isFav ? '#fb7185' : 'currentColor'}" stroke-width="2" viewBox="0 0 24 24"><path d="M12 21s-7-4.5-9.5-8.5C.8 9.2 2.4 5.5 6 4.7c2-.4 4 .5 6 2.6 2-2.1 4-3 6-2.6 3.6.8 5.2 4.5 3.5 7.8C19 16.5 12 21 12 21Z"/></svg>`;
+
+      document.getElementById('miniPlayIcon').innerHTML = state.isPlaying
+        ? `<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>`
+        : `<path d="M8 5v14l11-7z"/>`;
+
+      updateProgressUI();
+    }
+
+    function updateProgressUI() {
+      const song = getCurrentSong();
+      if (!song) return;
+      const pct = Math.min(100, (state.currentTime / (song.duration || 1)) * 100);
+      const miniProg = document.getElementById('miniProgress');
+      if (miniProg) miniProg.style.width = `${pct}%`;
+
+      const scrubber = document.getElementById('playerScrubber');
+      const curEl = document.getElementById('playerCurrentTime');
+      const durEl = document.getElementById('playerDuration');
+      if (scrubber) {
+        scrubber.max = song.duration || 1;
+        scrubber.value = Math.floor(state.currentTime);
+        scrubber.style.background = `linear-gradient(to right, #ffffff ${pct}%, rgba(255,255,255,0.22) ${pct}%)`;
+      }
+      if (curEl) curEl.textContent = formatTime(state.currentTime);
+      if (durEl) durEl.textContent = formatTime(song.duration);
+
+      const lyricEl = document.getElementById('liveLyricLine');
+      if (lyricEl && song.lyrics && song.lyrics.length) {
+        lyricEl.textContent = getActiveLyricLine(song, state.currentTime);
+      }
+    }
+
+    // =========================================================================
+    // Overlays: Now Playing, Equalizer, Queue, Settings, Search, Sort, Modals
+    // =========================================================================
+    function renderOverlay() {
+      const root = document.getElementById('overlayRoot');
+      cancelAnimationFrame(visualizerRAF);
+      if (!state.overlay) {
+        lastRenderedOverlay = null;
+        root.innerHTML = '';
+        return;
+      }
+      const isFreshOverlay = lastRenderedOverlay !== state.overlay;
+      lastRenderedOverlay = state.overlay;
+      const slideCls = isFreshOverlay ? 'slide-up' : '';
+      const fadeCls = isFreshOverlay ? 'fade-in' : '';
+
+      if (state.overlay === 'player') {
+        const song = getCurrentSong();
+        if (!song) {
+          state.overlay = null;
+          root.innerHTML = '';
+          return;
+        }
+        const isFav = state.favorites.includes(song.id);
+        const pct = Math.min(100, (state.currentTime / (song.duration || 1)) * 100);
+        const lyricLine = song.lyrics && song.lyrics.length ? getActiveLyricLine(song, state.currentTime) : song.artist;
+
+        root.innerHTML = `
+          <div class="fixed inset-0 z-50 flex flex-col adaptive-player text-white ${slideCls}">
+            <div class="max-w-[960px] w-full mx-auto flex-1 flex flex-col px-6 pt-4 pb-6 overflow-y-auto">
+              <!-- Top bar -->
+              <div class="flex items-center justify-between mb-6">
+                <button id="closeOverlay" class="p-2 -ml-2 rounded-full hover:bg-white/10 transition" title="Back">
+                  <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+                <div class="text-xs font-semibold uppercase tracking-widest text-white/65">${escHtml(song.folder)}</div>
+                <button id="playerToggleViz" class="px-3 py-1 rounded-full text-xs font-semibold ${state.showVisualizer ? 'bg-white text-black' : 'bg-white/10 text-white'}" title="Visualizer">
+                  ${state.showVisualizer ? 'ART' : 'VIZ'}
+                </button>
+              </div>
+
+              <!-- Album Art or Live Visualizer -->
+              <div class="flex-1 flex items-center justify-center my-2 min-h-[240px]">
+                ${state.showVisualizer ? `
+                  <canvas id="vizCanvas" class="w-full max-w-[340px] aspect-square rounded-3xl shadow-2xl border border-white/15" style="background: rgba(0,0,0,0.35);"></canvas>
+                ` : state.showFullLyrics ? `
+                  <div class="w-full max-w-[360px] h-[320px] flex flex-col rounded-3xl bg-black/25 backdrop-blur border border-white/10 overflow-hidden">
+                    <div class="flex items-center justify-between px-4 py-2.5 border-b border-white/10">
+                      <span class="text-[11px] font-semibold uppercase tracking-wider text-white/70">${t('lyrics')}</span>
+                      <button id="importLrcBtn" class="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 transition">+ ${t('importLyrics')}</button>
+                    </div>
+                    <div class="flex-1 overflow-y-auto p-5 space-y-3 text-center">
+                      ${(song.lyrics && song.lyrics.length ? song.lyrics : ['No lyrics available']).map(l => `<p class="text-base font-medium text-white/90 leading-relaxed">${escHtml(l)}</p>`).join('')}
+                    </div>
+                  </div>
+                ` : `
+                  <div id="playerArtCard" class="w-full max-w-[320px] aspect-square rounded-3xl shadow-2xl flex flex-col items-center justify-center p-6 text-center border border-white/10 transition-transform duration-300 ${state.isPlaying ? 'scale-100' : 'scale-95 opacity-90'}" style="${artStyle(song.colors)}">
+                    <div class="text-5xl font-black tracking-tight opacity-90 mb-3">${initials(song.title)}</div>
+                    <div class="text-sm font-semibold uppercase tracking-widest opacity-75">${escHtml(song.album)}</div>
+                  </div>
+                `}
+              </div>
+
+              <!-- Song info -->
+              <div class="flex items-center justify-between gap-4 mt-6">
+                <div class="min-w-0">
+                  <h2 class="text-2xl font-bold truncate leading-tight">${escHtml(song.title)}</h2>
+                  <p class="text-sm text-white/75 truncate mt-1">${escHtml(song.artist)}</p>
+                </div>
+                <div class="flex items-center gap-1 shrink-0">
+                  <button id="playerFavBtn" aria-label="Toggle favorite" class="p-2.5 rounded-full hover:bg-white/10 ${isFav ? 'text-rose-400' : 'text-white/80'}">
+                    <svg class="w-6 h-6" fill="${isFav ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 21s-7-4.5-9.5-8.5C.8 9.2 2.4 5.5 6 4.7c2-.4 4 .5 6 2.6 2-2.1 4-3 6-2.6 3.6.8 5.2 4.5 3.5 7.8C19 16.5 12 21 12 21Z"/></svg>
+                  </button>
+                  <button data-opts-song="${song.id}" class="p-2.5 rounded-full hover:bg-white/10 text-white/80">
+                    <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Scrubber -->
+              <div class="mt-6">
+                <input id="playerScrubber" aria-label="Playback progress" type="range" min="0" max="${song.duration}" value="${Math.floor(state.currentTime)}" class="scrubber" style="background: linear-gradient(to right, #ffffff ${pct}%, rgba(255,255,255,0.22) ${pct}%);" />
+                <div class="flex justify-between text-xs text-white/70 mt-1.5 font-medium tabular-nums">
+                  <span id="playerCurrentTime">${formatTime(state.currentTime)}</span>
+                  <span id="playerDuration">${formatTime(song.duration)}</span>
+                </div>
+              </div>
+
+              <!-- Transport controls -->
+              <div class="mt-4 flex items-center justify-center gap-8">
+                <button id="playerPrevBtn" aria-label="Previous track" class="p-3 rounded-full hover:bg-white/10 transition">
+                  <svg class="w-9 h-9" fill="currentColor" viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+                </button>
+                <button id="playerPlayBtn" aria-label="Play or pause" class="w-16 h-16 rounded-full bg-white text-black flex items-center justify-center shadow-xl hover:scale-105 transition">
+                  ${state.isPlaying
+                    ? `<svg class="w-8 h-8" fill="currentColor" viewBox="0 0 24 24"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>`
+                    : `<svg class="w-8 h-8 ml-1" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>`
+                  }
+                </button>
+                <button id="playerNextBtn" aria-label="Next track" class="p-3 rounded-full hover:bg-white/10 transition">
+                  <svg class="w-9 h-9" fill="currentColor" viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zm10-12v12h2V6h-2z"/></svg>
+                </button>
+              </div>
+
+              <!-- Bottom row: Equalizer, Lyrics Preview, Queue -->
+              <div class="mt-8 flex items-center justify-between gap-3">
+                <button id="openEqBtn" class="p-2.5 rounded-full hover:bg-white/10 text-white/85" title="Equalizer">
+                  <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" stroke-linecap="round"/></svg>
+                </button>
+                <button id="toggleLyricsBtn" class="flex-1 truncate px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/15 text-xs text-white/85 text-center transition">
+                  <span id="liveLyricLine">${escHtml(lyricLine)}</span>
+                </button>
+                <button id="openQueueBtn" class="p-2.5 rounded-full hover:bg-white/10 text-white/85" title="Queue">
+                  <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 6h14M3 12h14M3 18h10M19 15l2 2-2 2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+        if (state.showVisualizer) startVisualizerLoop();
+      } else if (state.overlay === 'eq') {
+        const song = getCurrentSong();
+        root.innerHTML = `
+          <div class="fixed inset-0 z-50 flex flex-col adaptive-eq text-white ${slideCls}">
+            <div class="max-w-[960px] w-full mx-auto flex-1 flex flex-col px-5 pt-4 pb-6 overflow-y-auto">
+              <div class="flex items-center justify-between mb-4">
+                <button id="backToPlayer" class="flex items-center gap-3 min-w-0 text-left">
+                  <div class="w-10 h-10 rounded-lg shrink-0 flex items-center justify-center font-bold text-xs" style="${artStyle(song ? song.colors : null)}">${song ? initials(song.title) : '♪'}</div>
+                  <div class="min-w-0">
+                    <div class="text-sm font-bold truncate">${song ? escHtml(song.title) : ''}</div>
+                    <div class="text-xs text-white/65 truncate">${song ? escHtml(song.artist) : ''}</div>
+                  </div>
+                </button>
+                <button id="eqPlayBtn" class="p-2 rounded-full bg-white/10 hover:bg-white/20">
+                  ${state.isPlaying ? '⏸' : '▶'}
+                </button>
+              </div>
+
+              <div class="flex items-center justify-between mt-2 mb-4">
+                <div>
+                  <h2 class="text-2xl font-bold">${t('equalizer')}</h2>
+                  <p class="text-xs text-white/60">10-band Web Audio Filter</p>
+                </div>
+                <button id="eqMasterToggle" role="switch" aria-checked="${state.eqEnabled}" aria-label="${t('equalizer')}" class="w-12 h-7 rounded-full transition relative ${state.eqEnabled ? 'bg-emerald-500' : 'bg-white/20'}">
+                  <span class="absolute top-1 w-5 h-5 rounded-full bg-white transition-all ${state.eqEnabled ? 'left-6' : 'left-1'}"></span>
+                </button>
+              </div>
+
+              <!-- 10-band sliders -->
+              <div class="flex items-end justify-between gap-1 px-1 py-4 rounded-2xl bg-black/25 border border-white/10 overflow-x-auto no-scrollbar ${state.eqEnabled ? '' : 'opacity-45 pointer-events-none'}">
+                ${EQ_BANDS.map((b, idx) => `
+                  <div class="flex flex-col items-center shrink-0 min-w-[30px]">
+                    <span class="text-[11px] font-semibold tabular-nums mb-1 text-white/85" id="eqVal-${idx}">${state.eqGains[idx] > 0 ? '+' : ''}${state.eqGains[idx]}</span>
+                    <div class="eq-slider-wrap">
+                      <input type="range" min="-12" max="12" step="1" value="${state.eqGains[idx]}" data-eq-idx="${idx}" aria-label="EQ ${b.label} Hz" class="eq-slider" />
+                    </div>
+                    <span class="text-[10px] text-white/60 mt-1 font-medium">${b.label}</span>
+                  </div>
+                `).join('')}
+              </div>
+
+              <!-- Presets -->
+              <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mt-5">
+                ${Object.keys(EQ_PRESETS).map(name => `
+                  <button data-eq-preset="${name}" class="px-4 py-3.5 rounded-2xl text-left font-semibold text-sm border transition ${
+                    state.eqPreset === name
+                      ? 'bg-white/20 border-white/50 text-white'
+                      : 'bg-white/5 border-white/10 text-white/80 hover:bg-white/10'
+                  }">
+                    ${name}
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (state.overlay === 'queue') {
+        const hiddenSet = new Set(state.hiddenIds);
+        const qSongs = state.queue.filter(id => !hiddenSet.has(id)).map(id => state.songs.find(s => s.id === id)).filter(Boolean);
+        root.innerHTML = `
+          <div class="fixed inset-0 z-50 flex flex-col adaptive-eq text-white ${slideCls}">
+            <div class="max-w-[960px] w-full mx-auto flex-1 flex flex-col px-5 pt-4 pb-6 overflow-hidden">
+              <div class="flex items-center justify-between mb-4">
+                <h2 class="text-2xl font-bold">${t('queue')} (${qSongs.length})</h2>
+                <button id="backToPlayer" class="px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-sm font-semibold">${t('close')}</button>
+              </div>
+              <div class="flex-1 overflow-y-auto space-y-1 pr-1">
+                ${qSongs.map((song, i) => `
+                  <div class="flex items-center gap-3 p-2.5 rounded-xl ${song.id === state.currentSongId ? 'bg-white/15' : 'hover:bg-white/10'} transition">
+                    <button class="flex items-center gap-3 flex-1 min-w-0 text-left" data-play-song="${song.id}">
+                      <div class="w-10 h-10 rounded-lg shrink-0 flex items-center justify-center text-xs font-bold" style="${artStyle(song.colors)}">
+                        ${song.id === state.currentSongId && state.isPlaying ? `<div class="flex items-end gap-0.5"><span class="eq-bar"></span><span class="eq-bar"></span><span class="eq-bar"></span></div>` : initials(song.title)}
+                      </div>
+                      <div class="min-w-0 flex-1">
+                        <div class="text-sm font-semibold truncate">${escHtml(song.title)}</div>
+                        <div class="text-xs text-white/65 truncate">${escHtml(song.artist)}</div>
+                      </div>
+                    </button>
+                    <button data-q-up="${i}" class="p-1.5 text-white/60 hover:text-white" title="Move Up">↑</button>
+                    <button data-q-rm="${song.id}" class="p-1.5 text-white/60 hover:text-rose-400" title="Remove">✕</button>
+                  </div>
+                `).join('')}
+              </div>
+              <div class="pt-4 mt-2 border-t border-white/10 flex items-center justify-center gap-4">
+                <button id="toggleRepeatBtn" class="px-4 py-2 rounded-full text-xs font-semibold border transition ${state.repeatMode !== 'off' ? 'bg-white text-black border-white' : 'bg-white/10 border-white/20 text-white'}">
+                  ${state.repeatMode === 'one' ? '🔂 ' + t('repeatOne') : state.repeatMode === 'all' ? '🔁 ' + t('repeatAll') : '➡ ' + t('repeatOff')}
+                </button>
+                <button id="toggleShuffleBtn" class="px-4 py-2 rounded-full text-xs font-semibold border transition ${state.shuffle ? 'bg-white text-black border-white' : 'bg-white/10 border-white/20 text-white'}">
+                  🔀 ${state.shuffle ? t('shuffleOn') : t('shuffleOff')}
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (state.overlay === 'search') {
+        const renderSearchResults = () => {
+          const box = document.getElementById('searchResultsContainer');
+          if (!box) return;
+          const q = state.searchQuery.trim().toLowerCase();
+          if (!q) {
+            box.innerHTML = `<div class="py-8 text-center text-sm text-[var(--text-muted)]">${escHtml(t('searchPlaceholder'))}</div>`;
+            return;
+          }
+          const matchingSongs = getVisibleSongs().filter(s =>
+            s.title.toLowerCase().includes(q) ||
+            s.artist.toLowerCase().includes(q) ||
+            (s.album && s.album.toLowerCase().includes(q)) ||
+            (s.folder && s.folder.toLowerCase().includes(q))
+          );
+          const matchingVideos = getVisibleVideos().filter(v =>
+            v.title.toLowerCase().includes(q) ||
+            (v.folder && v.folder.toLowerCase().includes(q))
+          );
+          box.innerHTML = `
+            ${matchingSongs.length ? `<div class="text-xs font-bold text-[var(--text-muted)] mb-1">${t('songs')} (${matchingSongs.length})</div>${matchingSongs.map(renderSongRow).join('')}` : ''}
+            ${matchingVideos.length ? `<div class="text-xs font-bold text-[var(--text-muted)] mt-4 mb-2">${t('videos')} (${matchingVideos.length})</div><div class="grid grid-cols-2 sm:grid-cols-3 gap-3">${matchingVideos.map(renderVideoCard).join('')}</div>` : ''}
+            ${!matchingSongs.length && !matchingVideos.length ? `<div class="py-12 text-center text-sm text-[var(--text-muted)]">${t('noResults')}</div>` : ''}
+          `;
+        };
+        root.innerHTML = `
+          <div class="fixed inset-0 z-50 bg-[var(--bg-main)] flex flex-col ${fadeCls}">
+            <div class="max-w-[960px] w-full mx-auto flex-1 flex flex-col px-4 pt-3 pb-6 overflow-y-auto">
+              <div class="flex items-center gap-2 mb-4">
+                <button id="closeOverlay" class="p-2 rounded-full hover:bg-[var(--bg-surface-2)] text-xl">‹</button>
+                <input id="searchInput" type="text" value="${escHtml(state.searchQuery)}" placeholder="${escHtml(t('searchPlaceholder'))}" class="flex-1 px-4 py-2.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-color)] text-sm focus:outline-none focus:ring-2" />
+              </div>
+              <div class="mb-5">
+                <div class="text-xs font-semibold text-[var(--text-muted)] mb-2">${t('sites')}</div>
+                <div class="flex items-center gap-3 overflow-x-auto no-scrollbar">
+                  ${[
+                    { name: 'YouTube', color: '#ff0000', glyph: '▶' },
+                    { name: 'Instagram', color: '#e1306c', glyph: '◎' },
+                    { name: 'Facebook', color: '#1877f2', glyph: 'f' },
+                    { name: 'SoundCloud', color: '#ff5500', glyph: '☁' },
+                  ].map(s => `<button data-toast-msg="Opening ${s.name} search is not available in preview" class="flex flex-col items-center gap-1.5 shrink-0">
+                    <div class="w-11 h-11 rounded-full flex items-center justify-center text-white font-bold text-lg shadow" style="background:${s.color};">${s.glyph}</div>
+                    <span class="text-[11px] text-[var(--text-muted)]">${s.name}</span>
+                  </button>`).join('')}
+                </div>
+              </div>
+              <div id="searchResultsContainer"></div>
+            </div>
+          </div>
+        `;
+        renderSearchResults();
+        const inp = document.getElementById('searchInput');
+        if (inp) {
+          inp.focus();
+          const len = inp.value.length;
+          try { inp.setSelectionRange(len, len); } catch (err) {}
+          let isComposing = false;
+          inp.addEventListener('compositionstart', () => { isComposing = true; });
+          inp.addEventListener('compositionend', e => {
+            isComposing = false;
+            state.searchQuery = e.target.value;
+            renderSearchResults();
+          });
+          inp.addEventListener('input', e => {
+            state.searchQuery = e.target.value;
+            if (!isComposing) renderSearchResults();
+          });
+        }
+      } else if (state.overlay === 'sort') {
+        const opts = [
+          ['newest', t('newest')],
+          ['mostPlayed', t('mostPlayed')],
+          ['aToZ', t('aToZ')],
+          ['artist', t('artist')],
+          ['longestDuration', t('longestDuration')],
+        ];
+        root.innerHTML = `
+          <div class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end justify-center ${fadeCls}" id="backdropClose">
+            <div class="w-full max-w-[960px] rounded-t-3xl bg-[var(--bg-surface)] border-t border-[var(--border-color)] p-5 ${slideCls}">
+              <h3 class="text-lg font-bold mb-3">${t('sortTitle')}</h3>
+              <div class="space-y-1">
+                ${opts.map(([val, label]) => `
+                  <button data-sort-val="${val}" class="w-full flex items-center justify-between px-4 py-3 rounded-xl hover:bg-[var(--bg-surface-2)] text-sm font-medium">
+                    <span style="color:${state.sortBy === val ? state.accent : 'var(--text-main)'};">${label}</span>
+                    ${state.sortBy === val ? `<span style="color:${state.accent};">✓</span>` : ''}
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (state.overlay === 'settings') {
+        const row = (id, icon, title, right) => `
+          <button data-settings-nav="${id}" class="w-full flex items-center justify-between px-4 py-3.5 hover:bg-[var(--bg-surface-2)] transition text-left">
+            <div class="flex items-center gap-3.5">
+              <span class="text-lg opacity-85">${icon}</span>
+              <span class="text-sm font-semibold">${title}</span>
+            </div>
+            <div class="text-xs text-[var(--text-muted)] flex items-center gap-1">${right} <span class="text-base">›</span></div>
+          </button>
+        `;
+        root.innerHTML = `
+          <div class="fixed inset-0 z-50 bg-[var(--bg-main)] flex flex-col ${fadeCls} overflow-y-auto">
+            <div class="max-w-[960px] w-full mx-auto px-4 pt-4 pb-10">
+              <div class="flex items-center gap-3 mb-5">
+                <button id="closeOverlay" class="w-9 h-9 rounded-full bg-[var(--bg-surface)] flex items-center justify-center text-lg">‹</button>
+                <h2 class="text-2xl font-bold">${t('settings')}</h2>
+              </div>
+
+              <div class="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-color)] overflow-hidden divide-y divide-[var(--border-color)] mb-4">
+                ${row('playtime', '◷', t('playtime'), formatTime(state.playtimeMusicSec + state.playtimeVideoSec))}
+                ${row('backup', '☁', t('backupRestore'), 'JSON')}
+              </div>
+
+              <div class="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-color)] overflow-hidden divide-y divide-[var(--border-color)] mb-4">
+                ${row('theme', '🎨', t('theme'), state.theme)}
+                ${row('sleep', '⏱', t('sleepTimer'), state.sleepTimerMinutes ? `${state.sleepTimerMinutes}m` : t('turnOff'))}
+              </div>
+
+              <div class="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-color)] overflow-hidden divide-y divide-[var(--border-color)] mb-4">
+                ${row('hidden', '🙈', t('hiddenFiles'), `${state.hiddenIds.length} files`)}
+                ${row('deleted', '🗑', t('recentlyDeleted'), `${state.deletedItems.length} files`)}
+                ${row('playback', '🎧', t('playbackSettings'), '')}
+                ${row('notif', '🔔', t('notificationSettings'), '')}
+                ${row('language', '🌐', t('language'), (LANG_OPTIONS.find(l => l.code === state.lang) || {}).label || 'हिंदी')}
+              </div>
+
+              <div class="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-color)] overflow-hidden">
+                <div class="flex items-center justify-between px-4 py-3.5 text-sm">
+                  <span class="font-semibold">ⓘ ${t('about')}</span>
+                  <span class="text-xs text-[var(--text-muted)]">2027.5.6</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (state.overlay === 'theme') {
+        root.innerHTML = `
+          <div class="fixed inset-0 z-50 bg-[var(--bg-main)] flex flex-col ${fadeCls} overflow-y-auto">
+            <div class="max-w-[960px] w-full mx-auto px-4 pt-4 pb-10">
+              <div class="flex items-center gap-3 mb-6">
+                <button data-settings-nav="settings" class="w-9 h-9 rounded-full bg-[var(--bg-surface)] flex items-center justify-center text-lg">‹</button>
+                <h2 class="text-2xl font-bold">${t('theme')}</h2>
+              </div>
+              <div class="flex justify-center mb-6">
+                <div class="w-48 rounded-3xl p-3 border-2 border-[var(--border-color)] shadow-xl bg-[var(--bg-surface)]">
+                  <div class="text-xs font-bold mb-2">Lark Player</div>
+                  <div class="flex gap-1 mb-3">
+                    <span class="px-2 py-0.5 rounded-full text-[9px] font-bold text-white" style="background:${state.accent};">${t('songs')}</span>
+                    <span class="px-2 py-0.5 rounded-full text-[9px] bg-[var(--bg-surface-2)] text-[var(--text-muted)]">${t('playlists')}</span>
+                  </div>
+                  <div class="space-y-2">
+                    <div class="h-6 rounded-lg bg-[var(--bg-surface-2)]"></div>
+                    <div class="h-6 rounded-lg bg-[var(--bg-surface-2)]"></div>
+                    <div class="h-6 rounded-lg bg-[var(--bg-surface-2)]"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="grid grid-cols-3 gap-2 mb-6">
+                ${['dark', 'light', 'system'].map(mode => `
+                  <button data-theme-mode="${mode}" class="py-3 rounded-2xl text-sm font-semibold border transition ${
+                    state.theme === mode ? 'text-white border-transparent' : 'bg-[var(--bg-surface)] border-[var(--border-color)] text-[var(--text-main)]'
+                  }" style="background:${state.theme === mode ? state.accent : ''};">
+                    ${t(mode)}
+                  </button>
+                `).join('')}
+              </div>
+              <div class="flex items-center justify-center gap-4">
+                ${ACCENT_COLORS.map(c => `
+                  <button data-accent-hex="${c.hex}" class="w-12 h-12 rounded-full transition transform hover:scale-110 flex items-center justify-center text-white text-lg font-bold shadow" style="background:${c.hex};">
+                    ${state.accent === c.hex ? '✓' : ''}
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (state.overlay === 'sleep') {
+        const mins = [0, 10, 20, 30, 60];
+        root.innerHTML = `
+          <div class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end justify-center ${fadeCls}" id="backdropClose">
+            <div class="w-full max-w-[960px] rounded-t-3xl bg-[var(--bg-surface)] border-t border-[var(--border-color)] p-5 ${slideCls}">
+              <h3 class="text-lg font-bold mb-3">${t('sleepTimer')}</h3>
+              <div class="space-y-1">
+                ${mins.map(m => `
+                  <button data-sleep-min="${m}" class="w-full flex items-center justify-between px-4 py-3 rounded-xl hover:bg-[var(--bg-surface-2)] text-sm font-medium">
+                    <span>${m === 0 ? t('turnOff') : `${m} ${t('minLater')}`}</span>
+                    ${state.sleepTimerMinutes === m ? `<span style="color:${state.accent};">✓</span>` : ''}
+                  </button>
+                `).join('')}
+              </div>
+              <div class="mt-3 pt-3 border-t border-[var(--border-color)] flex items-center justify-between px-4">
+                <span class="text-sm font-medium">${t('playLastEnd')}</span>
+                <button id="toggleLastTrackEnd" role="switch" aria-checked="${state.playLastOneToEnd}" aria-label="${t('playLastEnd')}" class="w-11 h-6 rounded-full relative transition ${state.playLastOneToEnd ? 'bg-emerald-500' : 'bg-[var(--bg-surface-2)]'}">
+                  <span class="absolute top-0.5 w-5 h-5 rounded-full bg-white transition-all ${state.playLastOneToEnd ? 'left-5' : 'left-0.5'}"></span>
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (state.overlay === 'playtime') {
+        const total = state.playtimeMusicSec + state.playtimeVideoSec;
+        root.innerHTML = `
+          <div class="fixed inset-0 z-50 bg-[var(--bg-main)] flex flex-col ${fadeCls}">
+            <div class="max-w-[960px] w-full mx-auto px-4 pt-4">
+              <div class="flex items-center gap-3 mb-6">
+                <button data-settings-nav="settings" class="w-9 h-9 rounded-full bg-[var(--bg-surface)] flex items-center justify-center text-lg">‹</button>
+                <h2 class="text-2xl font-bold">${t('playtime')}</h2>
+              </div>
+              <div class="p-5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-color)] mb-4">
+                <div class="text-xs text-[var(--text-muted)]">${t('totalPlaytime')}</div>
+                <div class="text-3xl font-black mt-1 tabular-nums">${formatTime(total)}</div>
+              </div>
+              <div class="grid grid-cols-2 gap-3">
+                <div class="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-color)]">
+                  <div class="text-xs text-[var(--text-muted)]">🎧 ${t('musicPlaytime')}</div>
+                  <div class="text-xl font-bold mt-1 tabular-nums">${formatTime(state.playtimeMusicSec)}</div>
+                </div>
+                <div class="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-color)]">
+                  <div class="text-xs text-[var(--text-muted)]">🎬 ${t('videoPlaytime')}</div>
+                  <div class="text-xl font-bold mt-1 tabular-nums">${formatTime(state.playtimeVideoSec)}</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (state.overlay === 'backup') {
+        root.innerHTML = `
+          <div class="fixed inset-0 z-50 bg-[var(--bg-main)] flex flex-col ${fadeCls}">
+            <div class="max-w-[960px] w-full mx-auto px-4 pt-4">
+              <div class="flex items-center gap-3 mb-6">
+                <button data-settings-nav="settings" class="w-9 h-9 rounded-full bg-[var(--bg-surface)] flex items-center justify-center text-lg">‹</button>
+                <h2 class="text-2xl font-bold">${t('backupRestore')}</h2>
+              </div>
+              <p class="text-sm text-[var(--text-muted)] mb-6">${t('backupDesc')}</p>
+              <div class="space-y-3">
+                <button id="exportBackupBtn" class="w-full p-5 rounded-2xl bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-2)] border border-[var(--border-color)] font-bold text-sm transition">
+                  ☁ ${t('backup')}
+                </button>
+                <button id="importBackupBtn" class="w-full p-5 rounded-2xl bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-2)] border border-[var(--border-color)] font-bold text-sm transition">
+                  📥 ${t('restore')}
+                </button>
+                <button id="resetDemoBtn" class="w-full p-5 rounded-2xl bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-2)] border border-[var(--border-color)] font-bold text-sm text-rose-400 transition">
+                  ↺ Reset App Preferences
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (state.overlay === 'hidden') {
+        const items = [...state.songs, ...state.videos].filter(i => state.hiddenIds.includes(i.id));
+        root.innerHTML = `
+          <div class="fixed inset-0 z-50 bg-[var(--bg-main)] flex flex-col ${fadeCls}">
+            <div class="max-w-[960px] w-full mx-auto px-4 pt-4">
+              <div class="flex items-center gap-3 mb-6">
+                <button ${state.hiddenReturnTo === 'settings' ? 'data-settings-nav="settings"' : 'id="closeOverlay"'} class="w-9 h-9 rounded-full bg-[var(--bg-surface)] flex items-center justify-center text-lg">‹</button>
+                <h2 class="text-2xl font-bold">${t('hiddenFiles')}</h2>
+              </div>
+              ${items.length ? items.map(item => `
+                <div class="flex items-center justify-between p-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-color)] mb-2">
+                  <span class="text-sm font-semibold truncate">${escHtml(item.title)}</span>
+                  <button data-unhide-id="${item.id}" class="px-3 py-1 rounded-full text-xs font-bold text-white" style="background:${state.accent};">${t('unhide')}</button>
+                </div>
+              `).join('') : `<div class="py-16 text-center text-sm text-[var(--text-muted)]">${t('noHidden')}</div>`}
+            </div>
+          </div>
+        `;
+      } else if (state.overlay === 'deleted') {
+        root.innerHTML = `
+          <div class="fixed inset-0 z-50 bg-[var(--bg-main)] flex flex-col ${fadeCls}">
+            <div class="max-w-[960px] w-full mx-auto px-4 pt-4">
+              <div class="flex items-center gap-3 mb-6">
+                <button data-settings-nav="settings" class="w-9 h-9 rounded-full bg-[var(--bg-surface)] flex items-center justify-center text-lg">‹</button>
+                <h2 class="text-2xl font-bold">${t('recentlyDeleted')}</h2>
+              </div>
+              ${state.deletedItems.length ? state.deletedItems.map((entry, idx) => `
+                <div class="flex items-center justify-between p-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-color)] mb-2">
+                  <span class="text-sm font-semibold truncate">${escHtml(entry.item.title)}</span>
+                  <button data-restore-idx="${idx}" class="px-3 py-1 rounded-full text-xs font-bold text-white" style="background:${state.accent};">${t('restoreItem')}</button>
+                </div>
+              `).join('') : `<div class="py-16 text-center text-sm text-[var(--text-muted)]">${t('noDeleted')}</div>`}
+            </div>
+          </div>
+        `;
+      } else if (state.overlay === 'playback') {
+        const sw = (id, title, desc, on) => `
+          <div class="flex items-center justify-between px-4 py-4">
+            <div class="pr-4">
+              <div class="text-sm font-semibold">${title}</div>
+              ${desc ? `<div class="text-xs text-[var(--text-muted)] mt-0.5">${desc}</div>` : ''}
+            </div>
+            <button data-toggle-setting="${id}" role="switch" aria-checked="${on}" aria-label="${title}" class="shrink-0 w-11 h-6 rounded-full relative transition ${on ? '' : 'bg-[var(--bg-surface-2)]'}" style="background:${on ? state.accent : ''};">
+              <span class="absolute top-0.5 w-5 h-5 rounded-full bg-white transition-all ${on ? 'left-5' : 'left-0.5'}"></span>
+            </button>
+          </div>
+        `;
+        root.innerHTML = `
+          <div class="fixed inset-0 z-50 bg-[var(--bg-main)] flex flex-col ${fadeCls}">
+            <div class="max-w-[960px] w-full mx-auto px-4 pt-4">
+              <div class="flex items-center gap-3 mb-6">
+                <button data-settings-nav="settings" class="w-9 h-9 rounded-full bg-[var(--bg-surface)] flex items-center justify-center text-lg">‹</button>
+                <h2 class="text-2xl font-bold">${t('playbackSettings')}</h2>
+              </div>
+              <div class="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-color)] divide-y divide-[var(--border-color)]">
+                ${sw('playTogether', t('playTogether'), '', state.playTogether)}
+                ${sw('gapless', t('gaplessPlayback'), t('gaplessDesc'), state.gapless)}
+                ${sw('crossfade', t('crossfade'), t('crossfadeDesc'), state.crossfade)}
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (state.overlay === 'notif') {
+        const sw = (id, title, on) => `
+          <div class="flex items-center justify-between px-4 py-4">
+            <span class="text-sm font-semibold">${title}</span>
+            <button data-toggle-setting="${id}" role="switch" aria-checked="${on}" aria-label="${title}" class="shrink-0 w-11 h-6 rounded-full relative transition ${on ? '' : 'bg-[var(--bg-surface-2)]'}" style="background:${on ? state.accent : ''};">
+              <span class="absolute top-0.5 w-5 h-5 rounded-full bg-white transition-all ${on ? 'left-5' : 'left-0.5'}"></span>
+            </button>
+          </div>
+        `;
+        root.innerHTML = `
+          <div class="fixed inset-0 z-50 bg-[var(--bg-main)] flex flex-col ${fadeCls}">
+            <div class="max-w-[960px] w-full mx-auto px-4 pt-4">
+              <div class="flex items-center gap-3 mb-6">
+                <button data-settings-nav="settings" class="w-9 h-9 rounded-full bg-[var(--bg-surface)] flex items-center justify-center text-lg">‹</button>
+                <h2 class="text-2xl font-bold">${t('notificationSettings')}</h2>
+              </div>
+              <div class="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-color)] divide-y divide-[var(--border-color)]">
+                ${sw('newMediaNotif', t('newMediaNotif'), state.newMediaNotif)}
+                ${sw('pushNotif', t('pushNotif'), state.pushNotif)}
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (state.overlay === 'language') {
+        root.innerHTML = `
+          <div class="fixed inset-0 z-50 bg-[var(--bg-main)] flex flex-col ${fadeCls}">
+            <div class="max-w-[960px] w-full mx-auto px-4 pt-4">
+              <div class="flex items-center gap-3 mb-6">
+                <button data-settings-nav="settings" class="w-9 h-9 rounded-full bg-[var(--bg-surface)] flex items-center justify-center text-lg">‹</button>
+                <h2 class="text-2xl font-bold">${t('language')}</h2>
+              </div>
+              <div class="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-color)] divide-y divide-[var(--border-color)]">
+                ${LANG_OPTIONS.map(l => `
+                  <button data-lang-code="${l.code}" class="w-full flex items-center justify-between px-4 py-3.5 hover:bg-[var(--bg-surface-2)] text-sm font-semibold">
+                    <span>${l.label}</span>
+                    ${state.lang === l.code ? `<span style="color:${state.accent};">✓</span>` : ''}
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (state.overlay === 'songOptions') {
+        const song = state.songs.find(s => s.id === state.optionsSongId);
+        if (!song) return;
+        root.innerHTML = `
+          <div class="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-end justify-center ${fadeCls}" id="backdropClose">
+            <div class="w-full max-w-[960px] rounded-t-3xl bg-[var(--bg-surface)] border-t border-[var(--border-color)] p-5 ${slideCls}">
+              <div class="flex items-center gap-3 pb-4 mb-2 border-b border-[var(--border-color)]">
+                <div class="w-11 h-11 rounded-lg flex items-center justify-center text-white font-bold text-xs" style="${artStyle(song.colors)}">${initials(song.title)}</div>
+                <div class="min-w-0">
+                  <div class="text-sm font-bold truncate">${escHtml(song.title)}</div>
+                  <div class="text-xs text-[var(--text-muted)] truncate">${escHtml(song.artist)}</div>
+                </div>
+              </div>
+              <div class="space-y-1 text-sm font-medium">
+                <button data-opt-action="playlist" class="w-full text-left px-4 py-3 rounded-xl hover:bg-[var(--bg-surface-2)]">＋ ${t('addToPlaylist')}</button>
+                <button data-opt-action="share" class="w-full text-left px-4 py-3 rounded-xl hover:bg-[var(--bg-surface-2)]">↗ ${t('share')}</button>
+                <button data-opt-action="visualizer" class="w-full text-left px-4 py-3 rounded-xl hover:bg-[var(--bg-surface-2)]">〰 ${t('visualizer')}</button>
+                <button data-opt-action="speed" class="w-full flex items-center justify-between px-4 py-3 rounded-xl hover:bg-[var(--bg-surface-2)]">
+                  <span>⏩ ${t('speed')}</span><span class="text-xs text-[var(--text-muted)]">${state.speed}x</span>
+                </button>
+                <button data-opt-action="sleep" class="w-full text-left px-4 py-3 rounded-xl hover:bg-[var(--bg-surface-2)]">⏱ ${t('sleepTimer')}</button>
+                <button data-opt-action="hide" class="w-full text-left px-4 py-3 rounded-xl hover:bg-[var(--bg-surface-2)]">🙈 ${t('hide')}</button>
+                <button data-opt-action="delete" class="w-full text-left px-4 py-3 rounded-xl hover:bg-[var(--bg-surface-2)] text-rose-400">🗑 ${t('delete')}</button>
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (state.overlay === 'playlistPicker') {
+        root.innerHTML = `
+          <div class="fixed inset-0 z-[70] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 ${fadeCls}" id="backdropClose">
+            <div class="w-full max-w-sm rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-color)] p-5">
+              <h3 class="text-lg font-bold mb-3">${t('addToPlaylist')}</h3>
+              ${state.playlists.length ? `
+                <div class="space-y-1.5 max-h-60 overflow-y-auto mb-4">
+                  ${state.playlists.map(pl => `
+                    <button data-add-to-pl="${pl.id}" class="w-full text-left px-4 py-2.5 rounded-xl bg-[var(--bg-surface-2)] hover:opacity-90 text-sm font-semibold">${escHtml(pl.name)}</button>
+                  `).join('')}
+                </div>
+              ` : `
+                <p class="text-sm text-[var(--text-muted)] mb-4">${state.lang === 'hi' ? 'अभी कोई प्लेलिस्ट नहीं है। पहले एक प्लेलिस्ट बनाएँ।' : 'No playlists yet. Create one first to add this song.'}</p>
+              `}
+              <div class="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-color)]">
+                <button id="pickerCreatePlaylistBtn" class="px-4 py-2 rounded-full text-sm font-semibold text-white" style="background:${state.accent};">＋ ${t('createPlaylist')}</button>
+                <button id="closePickerBtn" class="px-4 py-2 rounded-full text-sm font-semibold bg-[var(--bg-surface-2)]">${t('cancel')}</button>
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (state.overlay === 'newPlaylist') {
+        root.innerHTML = `
+          <div class="fixed inset-0 z-[70] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 ${fadeCls}" id="backdropClose">
+            <div class="w-full max-w-sm rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-color)] p-5">
+              <h3 class="text-lg font-bold mb-3">${t('createPlaylist')}</h3>
+              <input id="newPlaylistInput" type="text" placeholder="${t('playlistName')}" class="w-full px-4 py-2.5 rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-color)] text-sm focus:outline-none mb-4" />
+              <div class="flex justify-end gap-2">
+                <button id="closeOverlay" class="px-4 py-2 rounded-full text-sm font-semibold bg-[var(--bg-surface-2)]">${t('cancel')}</button>
+                <button id="saveNewPlaylistBtn" class="px-4 py-2 rounded-full text-sm font-semibold text-white" style="background:${state.accent};">${t('save')}</button>
+              </div>
+            </div>
+          </div>
+        `;
+        const pInp = document.getElementById('newPlaylistInput');
+        if (pInp) {
+          pInp.focus();
+          pInp.addEventListener('keydown', e => {
+            if (e.key === 'Enter') {
+              document.getElementById('saveNewPlaylistBtn')?.click();
+            }
+          });
+        }
+      } else if (state.overlay === 'videoPlayer') {
+        const video = state.videos.find(v => v.id === state.activeVideoId);
+        if (!video) return;
+        root.innerHTML = `
+          <div class="fixed inset-0 z-[60] bg-black flex flex-col ${fadeCls}">
+            <div class="flex items-center justify-between px-4 py-3 text-white bg-black/70">
+              <button id="closeOverlay" class="px-3 py-1 rounded-full bg-white/10 text-sm font-semibold">‹ ${t('close')}</button>
+              <span class="text-sm font-semibold truncate px-3">${escHtml(video.title)}</span>
+              <span class="text-xs text-white/65">${escHtml(video.res)}</span>
+            </div>
+            <div class="flex-1 flex items-center justify-center p-4">
+              ${video.localUrl ? `
+                <video id="activeVideoEl" src="${video.localUrl}" controls autoplay class="max-w-full max-h-full rounded-xl shadow-2xl"></video>
+              ` : `
+                <div class="w-full max-w-xl aspect-video rounded-2xl flex flex-col items-center justify-center text-white text-center p-6 border border-white/15 shadow-2xl" style="${artStyle(video.colors)}">
+                  <div class="text-5xl mb-3">🎬</div>
+                  <div class="text-lg font-bold">${escHtml(video.title)}</div>
+                  <div class="text-xs text-white/75 mt-1">${escHtml(video.res)} · ${formatTime(video.duration)} · ${escHtml(video.folder)}</div>
+                  <button id="addLocalVideoFromModal" class="mt-4 px-4 py-2 rounded-full bg-white text-black text-xs font-bold">+ ${t('addLocalVideo')}</button>
+                </div>
+              `}
+            </div>
+          </div>
+        `;
+        const vEl = document.getElementById('activeVideoEl');
+        if (vEl) {
+          let lastTime = 0;
+          vEl.addEventListener('timeupdate', () => {
+            if (vEl.currentTime > lastTime && vEl.currentTime - lastTime < 2) {
+              state.playtimeVideoSec += (vEl.currentTime - lastTime);
+            }
+            lastTime = vEl.currentTime;
+          });
+          vEl.addEventListener('pause', saveState);
+          vEl.addEventListener('ended', saveState);
+        }
+      }
+    }
+
+    function startVisualizerLoop() {
+      const canvas = document.getElementById('vizCanvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      const logicalSize = 340;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = logicalSize * dpr;
+      canvas.height = logicalSize * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const freqData = analyser ? new Uint8Array(analyser.frequencyBinCount) : new Uint8Array(32);
+
+      function draw() {
+        if (state.overlay !== 'player' || !state.showVisualizer) return;
+        ctx.clearRect(0, 0, logicalSize, logicalSize);
+
+        if (analyser && state.isPlaying) {
+          analyser.getByteFrequencyData(freqData);
+        } else {
+          for (let i = 0; i < freqData.length; i++) {
+            freqData[i] = state.isPlaying ? Math.floor(80 + Math.sin(Date.now() * 0.008 + i) * 60) : 20;
+          }
+        }
+
+        const cx = logicalSize / 2;
+        const cy = logicalSize / 2;
+        const radius = 64;
+        const bars = 32;
+
+        for (let i = 0; i < bars; i++) {
+          const angle = (i / bars) * Math.PI * 2 - Math.PI / 2;
+          const val = (freqData[i % freqData.length] || 0) / 255;
+          const len = 14 + val * 76;
+          const x1 = cx + Math.cos(angle) * radius;
+          const y1 = cy + Math.sin(angle) * radius;
+          const x2 = cx + Math.cos(angle) * (radius + len);
+          const y2 = cy + Math.sin(angle) * (radius + len);
+
+          ctx.strokeStyle = `hsl(${(i * 11 + Date.now() * 0.04) % 360}, 85%, 65%)`;
+          ctx.lineWidth = 6;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+        }
+
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius - 8, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,255,255,0.12)';
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.font = 'bold 26px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const song = getCurrentSong();
+        ctx.fillText(song ? initials(song.title) : '♪', cx, cy);
+
+        if (state.isPlaying) {
+          visualizerRAF = requestAnimationFrame(draw);
+        }
+      }
+      draw();
+    }
+
+    // =========================================================================
+    // Full Render & Event Delegation
+    // =========================================================================
+    function renderAll() {
+      applyTheme();
+      updateSleepBadge();
+      renderTabs();
+      const mainEl = document.getElementById('mainContent');
+      const savedScroll = mainEl ? mainEl.scrollTop : 0;
+      renderMainContent();
+      restoreMainScroll(savedScroll);
+      updateMiniPlayer();
+      renderOverlay();
+    }
+
+    // Static top controls
+    document.getElementById('openSearchBtn').addEventListener('click', () => { state.overlay = 'search'; renderOverlay(); });
+    document.getElementById('openSortBtn').addEventListener('click', () => { state.overlay = 'sort'; renderOverlay(); });
+    document.getElementById('openSettingsBtn').addEventListener('click', () => { state.overlay = 'settings'; renderOverlay(); });
+    document.getElementById('brandBtn').addEventListener('click', () => { state.tab = 'songs'; state.overlay = null; state.activeFolder = null; state.activePlaylistId = null; renderAll(); });
+
+    document.querySelectorAll('.nav-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.tab = btn.dataset.tab;
+        state.activeFolder = null;
+        state.activePlaylistId = null;
+        state.activeVideoFolder = null;
+        renderAll();
+      });
+    });
+
+    // Mini player
+    document.getElementById('miniOpenPlayer').addEventListener('click', () => { state.overlay = 'player'; renderOverlay(); });
+    document.getElementById('miniPlayBtn').addEventListener('click', e => { e.stopPropagation(); togglePlay(); });
+    document.getElementById('miniNextBtn').addEventListener('click', e => { e.stopPropagation(); playNext(false); });
+    document.getElementById('miniFavBtn').addEventListener('click', e => { e.stopPropagation(); toggleFavorite(state.currentSongId); });
+
+    // Local file uploads (real audio & video playback!)
+    document.getElementById('audioFileInput').addEventListener('change', e => {
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      files.forEach(file => {
+        const url = URL.createObjectURL(file);
+        const id = 'local_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+        const title = file.name.replace(/\.[^.]+$/, '');
+        state.songs.unshift({
+          id, title, artist: 'Local Audio', album: 'My Device',
+          duration: 180, folder: 'Device Music', plays: 0, addedAt: Date.now(), hasLyrics: false,
+          localUrl: url, colors: ['#2589ff', '#0f2b57'], bgTint: '#11223d', tempo: 100, baseFreq: 220,
+          lyrics: []
+        });
+        state.queue.unshift(id);
+        if (!state.currentSongId) state.currentSongId = id;
+      });
+      showToast(`${files.length} audio file(s) added`);
+      renderAll();
+      e.target.value = '';
+    });
+
+    document.getElementById('videoFileInput').addEventListener('change', e => {
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      files.forEach(file => {
+        const url = URL.createObjectURL(file);
+        const id = 'lvid_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+        state.videos.unshift({
+          id, title: file.name.replace(/\.[^.]+$/, ''), folder: 'Device Videos',
+          duration: 60, res: 'LOCAL', localUrl: url, colors: ['#2589ff', '#0f2b57']
+        });
+      });
+      showToast(`${files.length} video file(s) added`);
+      renderAll();
+      e.target.value = '';
+    });
+
+    
+    const AUDIO_EXT_RE = /\.(mp3|m4a|wav|ogg|flac|aac|opus|wma|webm)$/i;
+    const VIDEO_EXT_RE = /\.(mp4|mkv|avi|mov|m4v|3gp)$/i;
+
+    function getFolderNameFromRelPath(relPath, fallback) {
+      if (!relPath || !relPath.includes('/')) return fallback;
+      const parts = relPath.split('/').filter(Boolean);
+      return parts.length >= 2 ? parts[parts.length - 2] : parts[0];
+    }
+
+    async function importMediaEntries(entries) {
+      let audioAdded = 0;
+      let videoAdded = 0;
+      const lrcMap = new Map();
+
+      for (const entry of entries) {
+        const f = entry.file;
+        const name = f.name || '';
+        if (/\.lrc$/i.test(name)) {
+          const key = (entry.folder + '/' + name.replace(/\.lrc$/i, '')).toLowerCase();
+          lrcMap.set(key, f);
+        }
+      }
+
+      const existingAudioKeys = new Set(state.songs.map(s => s._fileKey).filter(Boolean));
+      const existingVideoKeys = new Set(state.videos.map(v => v._fileKey).filter(Boolean));
+
+      for (const entry of entries) {
+        const f = entry.file;
+        const name = f.name || '';
+        const folder = entry.folder || 'Device Music';
+        const fileKey = `${folder}::${name}::${f.size}`;
+        const isAudio = (f.type && f.type.startsWith('audio/')) || (AUDIO_EXT_RE.test(name) && !(f.type && f.type.startsWith('video/')));
+        const isVideo = (f.type && f.type.startsWith('video/')) || VIDEO_EXT_RE.test(name);
+
+        if (isAudio) {
+          if (existingAudioKeys.has(fileKey)) continue;
+          existingAudioKeys.add(fileKey);
+          const url = URL.createObjectURL(f);
+          const id = 'local_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+          const title = name.replace(/\.[^.]+$/, '');
+          const songObj = {
+            id, title, artist: folder, album: folder,
+            duration: 180, folder, plays: 0, addedAt: Date.now() + audioAdded, hasLyrics: false,
+            localUrl: url, _fileKey: fileKey,
+            colors: ['#2589ff', '#0f2b57'], bgTint: '#11223d', tempo: 100, baseFreq: 220,
+            lyrics: [], syncedLyrics: null
+          };
+          const lrcFile = lrcMap.get((folder + '/' + title).toLowerCase());
+          if (lrcFile) {
+            try {
+              const parsed = parseLrcText(await lrcFile.text());
+              if (parsed.lyrics.length) {
+                songObj.lyrics = parsed.lyrics;
+                songObj.syncedLyrics = parsed.syncedLyrics;
+                songObj.hasLyrics = true;
+              }
+            } catch (err) {}
+          }
+          state.songs.unshift(songObj);
+          state.queue.unshift(id);
+          if (!state.currentSongId) state.currentSongId = id;
+          audioAdded++;
+        } else if (isVideo) {
+          if (existingVideoKeys.has(fileKey)) continue;
+          existingVideoKeys.add(fileKey);
+          const url = URL.createObjectURL(f);
+          const id = 'lvid_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+          state.videos.unshift({
+            id, title: name.replace(/\.[^.]+$/, ''), folder: entry.folder || 'Device Videos',
+            duration: 60, res: 'LOCAL', localUrl: url, _fileKey: fileKey,
+            colors: ['#2589ff', '#0f2b57']
+          });
+          videoAdded++;
+        }
+      }
+
+      if (audioAdded || videoAdded) {
+        showToast(state.lang === 'hi'
+          ? `${audioAdded} ऑडियो और ${videoAdded} वीडियो जोड़े गए`
+          : `Added ${audioAdded} audio & ${videoAdded} video file(s)`);
+        renderAll();
+      } else {
+        showToast(state.lang === 'hi'
+          ? 'इस फ़ोल्डर में कोई नया ऑडियो/वीडियो नहीं मिला'
+          : 'No new audio or video files found in this folder');
+      }
+    }
+
+    async function collectDirHandleFiles(dirHandle, folderLabel, out) {
+      for await (const [, handle] of dirHandle.entries()) {
+        if (handle.kind === 'file') {
+          try {
+            const file = await handle.getFile();
+            out.push({ file, folder: folderLabel });
+          } catch (err) {}
+        } else if (handle.kind === 'directory') {
+          await collectDirHandleFiles(handle, handle.name, out);
+        }
+      }
+    }
+
+    async function triggerFolderAccess() {
+      // Try File System Access API when supported outside restricted iframes; otherwise fall back to webkitdirectory input
+      if (window.showDirectoryPicker) {
+        try {
+          const dirHandle = await window.showDirectoryPicker({ mode: 'read' });
+          const collected = [];
+          await collectDirHandleFiles(dirHandle, dirHandle.name, collected);
+          await importMediaEntries(collected);
+          return;
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+          // SecurityError inside sandboxed iframes/Canvas -> fall through to webkitdirectory input
+        }
+      }
+      document.getElementById('folderInput')?.click();
+    }
+
+    document.getElementById('folderInput').addEventListener('change', async e => {
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      const entries = files.map(file => ({
+        file,
+        folder: getFolderNameFromRelPath(file.webkitRelativePath, 'Device Music')
+      }));
+      await importMediaEntries(entries);
+      e.target.value = '';
+    });
+
+    document.getElementById('restoreFileInput').addEventListener('change', e => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const data = JSON.parse(String(reader.result || '{}'));
+          if (!applyValidatedState(data)) throw new Error('Invalid JSON');
+          applyEqToFilters();
+          saveState();
+          renderAll();
+          showToast('Backup restored successfully');
+        } catch (err) {
+          showToast('Invalid backup JSON file');
+        }
+      };
+      reader.readAsText(file);
+      e.target.value = '';
+    });
+
+    document.getElementById('lrcFileInput').addEventListener('change', e => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const song = getCurrentSong();
+      if (!song) {
+        showToast(state.lang === 'hi' ? 'बोल जोड़ने के लिए पहले कोई गाना चुनें' : 'Play or select a song first to import lyrics');
+        e.target.value = '';
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const parsed = parseLrcText(String(reader.result || ''));
+        if (!parsed.lyrics.length) {
+          showToast('No lyrics found in file');
+          return;
+        }
+        song.lyrics = parsed.lyrics;
+        song.syncedLyrics = parsed.syncedLyrics;
+        song.hasLyrics = true;
+        showToast(`Loaded ${parsed.lyrics.length} lyric lines${parsed.syncedLyrics ? ' (synced)' : ''}`);
+        renderAll();
+      };
+      reader.readAsText(file);
+      e.target.value = '';
+    });
+
+    // Global delegated clicks
+    document.addEventListener('click', e => {
+      const tEl = e.target;
+
+      // Backdrop close
+      if (tEl.id === 'backdropClose') {
+        const returnTo = (state.overlay === 'songOptions' || state.overlay === 'playlistPicker' || state.overlay === 'sleep')
+          ? state.previousOverlay
+          : null;
+        state.overlay = returnTo || null;
+        state.previousOverlay = null;
+        renderOverlay();
+        return;
+      }
+
+      const closest = sel => tEl.closest(sel);
+
+      if (closest('#closeOverlay')) { if (state.overlay === 'videoPlayer') saveState(); state.overlay = null; state.previousOverlay = null; state.pendingPlaylistSongId = null; renderOverlay(); return; }
+      if (closest('#backToPlayer')) { state.overlay = 'player'; renderOverlay(); return; }
+      if (closest('#openEqBtn')) { state.overlay = 'eq'; renderOverlay(); return; }
+      if (closest('#openQueueBtn')) { state.overlay = 'queue'; renderOverlay(); return; }
+      if (closest('#addLocalAudioBtn')) { document.getElementById('audioFileInput').click(); return; }
+      if (closest('#openFolderAccessBtn')) { triggerFolderAccess(); return; }
+      if (closest('#importLrcBtn')) {
+        if (!getCurrentSong()) {
+          showToast(state.lang === 'hi' ? 'बोल जोड़ने के लिए पहले कोई गाना चुनें' : 'Play or select a song first to import lyrics');
+          return;
+        }
+        document.getElementById('lrcFileInput').click();
+        return;
+      }
+      if (closest('#addLocalVideoBtn') || closest('#addLocalVideoFromModal')) { document.getElementById('videoFileInput').click(); return; }
+      if (closest('#videosOpenHidden') || closest('#songsOpenHidden')) { state.hiddenReturnTo = 'main'; state.overlay = 'hidden'; renderOverlay(); return; }
+      if (closest('#shuffleAllBtn')) {
+        state.shuffle = true;
+        const vis = getVisibleSongs();
+        if (vis.length) playSong(vis[Math.floor(Math.random() * vis.length)].id, true);
+        return;
+      }
+
+      // Song favorite button
+      const favBtn = closest('[data-fav-song]');
+      if (favBtn) {
+        e.stopPropagation();
+        toggleFavorite(favBtn.dataset.favSong);
+        return;
+      }
+
+      // Song options button
+      const optsBtn = closest('[data-opts-song]');
+      if (optsBtn) {
+        e.stopPropagation();
+        state.previousOverlay = state.overlay === 'player' ? 'player' : null;
+        state.optionsSongId = optsBtn.dataset.optsSong;
+        state.overlay = 'songOptions';
+        renderOverlay();
+        return;
+      }
+
+      // Play song row
+      const playRow = closest('[data-play-song]');
+      if (playRow) {
+        playSong(playRow.dataset.playSong, state.overlay === 'search');
+        return;
+      }
+
+      // Play video card (pause background audio to prevent overlap)
+      const vidBtn = closest('[data-play-video]');
+      if (vidBtn) {
+        if (state.isPlaying) {
+          state.isPlaying = false;
+          stopAudioEngine();
+          updateMiniPlayer();
+        }
+        state.activeVideoId = vidBtn.dataset.playVideo;
+        state.overlay = 'videoPlayer';
+        renderOverlay();
+        return;
+      }
+
+      // Folder & Playlist nav
+      const vFolder = closest('[data-open-vfolder]');
+      if (vFolder) { state.activeVideoFolder = vFolder.dataset.openVfolder; renderMainContent(); return; }
+      if (closest('#backVideoFolders')) { state.activeVideoFolder = null; renderMainContent(); return; }
+
+      const folderBtn = closest('[data-open-folder]');
+      if (folderBtn) { state.activeFolder = folderBtn.dataset.openFolder; renderMainContent(); return; }
+      if (closest('#backFolders')) { state.activeFolder = null; renderMainContent(); return; }
+
+      const plBtn = closest('[data-open-pl]');
+      if (plBtn) { state.activePlaylistId = plBtn.dataset.openPl; renderMainContent(); return; }
+      if (closest('#backPlaylists')) { state.activePlaylistId = null; renderMainContent(); return; }
+      if (closest('#closePickerBtn')) {
+        state.overlay = state.previousOverlay || null;
+        state.previousOverlay = null;
+        renderOverlay();
+        return;
+      }
+      if (closest('#pickerCreatePlaylistBtn')) {
+        state.pendingPlaylistSongId = state.optionsSongId;
+        state.overlay = 'newPlaylist';
+        renderOverlay();
+        return;
+      }
+      if (closest('#createPlaylistBtn')) {
+        state.pendingPlaylistSongId = null;
+        state.overlay = 'newPlaylist';
+        renderOverlay();
+        return;
+      }
+      if (closest('#saveNewPlaylistBtn')) {
+        const name = (document.getElementById('newPlaylistInput')?.value || '').trim();
+        if (!name) {
+          showToast('Please enter a playlist name');
+          return;
+        }
+        const songIds = state.pendingPlaylistSongId ? [state.pendingPlaylistSongId] : [];
+        state.playlists.push({ id: 'pl_' + Date.now(), name, songIds });
+        const addedSong = !!state.pendingPlaylistSongId;
+        state.pendingPlaylistSongId = null;
+        saveState();
+        state.overlay = addedSong ? (state.previousOverlay || null) : null;
+        if (addedSong) state.previousOverlay = null;
+        renderAll();
+        showToast(addedSong ? `Created "${name}" & added song` : `Created "${name}"`);
+        return;
+      }
+
+      // Player overlay controls
+      if (closest('#playerPlayBtn') || closest('#eqPlayBtn')) { togglePlay(); return; }
+      if (closest('#playerPrevBtn')) { playPrev(); return; }
+      if (closest('#playerNextBtn')) { playNext(false); return; }
+      if (closest('#playerFavBtn')) { toggleFavorite(state.currentSongId); return; }
+      if (closest('#playerToggleViz')) { state.showVisualizer = !state.showVisualizer; state.showFullLyrics = false; renderOverlay(); return; }
+      if (closest('#toggleLyricsBtn')) { state.showFullLyrics = !state.showFullLyrics; state.showVisualizer = false; renderOverlay(); return; }
+
+      // Equalizer controls
+      if (closest('#eqMasterToggle')) {
+        state.eqEnabled = !state.eqEnabled;
+        applyEqToFilters();
+        saveState();
+        renderOverlay();
+        return;
+      }
+      const eqPresetBtn = closest('[data-eq-preset]');
+      if (eqPresetBtn) {
+        const pName = eqPresetBtn.dataset.eqPreset;
+        state.eqPreset = pName;
+        state.eqGains = [...EQ_PRESETS[pName]];
+        applyEqToFilters();
+        saveState();
+        renderOverlay();
+        return;
+      }
+
+      // Queue controls
+      const qUp = closest('[data-q-up]');
+      if (qUp) {
+        const idx = parseInt(qUp.dataset.qUp, 10);
+        if (idx > 0) {
+          const tmp = state.queue[idx - 1];
+          state.queue[idx - 1] = state.queue[idx];
+          state.queue[idx] = tmp;
+          renderOverlay();
+        }
+        return;
+      }
+      const qRm = closest('[data-q-rm]');
+      if (qRm) {
+        state.queue = state.queue.filter(id => id !== qRm.dataset.qRm);
+        renderOverlay();
+        return;
+      }
+      if (closest('#toggleRepeatBtn')) {
+        state.repeatMode = state.repeatMode === 'off' ? 'all' : state.repeatMode === 'all' ? 'one' : 'off';
+        saveState();
+        renderOverlay();
+        return;
+      }
+      if (closest('#toggleShuffleBtn')) {
+        state.shuffle = !state.shuffle;
+        saveState();
+        renderOverlay();
+        return;
+      }
+
+      // Sort
+      const sortBtn = closest('[data-sort-val]');
+      if (sortBtn) {
+        state.sortBy = sortBtn.dataset.sortVal;
+        saveState();
+        state.overlay = null;
+        renderAll();
+        return;
+      }
+
+      // Settings navigation & toggles
+      const setNav = closest('[data-settings-nav]');
+      if (setNav) {
+        const dest = setNav.dataset.settingsNav;
+        if (dest === 'hidden') state.hiddenReturnTo = 'settings';
+        if (dest === 'sleep') state.previousOverlay = 'settings';
+        state.overlay = dest;
+        renderOverlay();
+        return;
+      }
+
+      const themeModeBtn = closest('[data-theme-mode]');
+      if (themeModeBtn) { state.theme = themeModeBtn.dataset.themeMode; saveState(); renderAll(); return; }
+
+      const accentBtn = closest('[data-accent-hex]');
+      if (accentBtn) { state.accent = accentBtn.dataset.accentHex; saveState(); renderAll(); return; }
+
+      const sleepBtn = closest('[data-sleep-min]');
+      if (sleepBtn) {
+        const m = parseInt(sleepBtn.dataset.sleepMin, 10);
+        state.sleepTimerMinutes = m;
+        state.sleepTimerEnd = m > 0 ? Date.now() + m * 60000 : null;
+        updateSleepBadge();
+        state.overlay = state.previousOverlay || null;
+        state.previousOverlay = null;
+        renderOverlay();
+        showToast(m > 0 ? `Sleep timer set: ${m} min` : 'Sleep timer off');
+        return;
+      }
+      if (closest('#toggleLastTrackEnd')) {
+        state.playLastOneToEnd = !state.playLastOneToEnd;
+        renderOverlay();
+        return;
+      }
+
+      const togBtn = closest('[data-toggle-setting]');
+      if (togBtn) {
+        const k = togBtn.dataset.toggleSetting;
+        state[k] = !state[k];
+        saveState();
+        renderOverlay();
+        return;
+      }
+
+      const langBtn = closest('[data-lang-code]');
+      if (langBtn) {
+        state.lang = langBtn.dataset.langCode;
+        saveState();
+        renderAll();
+        if (state.lang !== 'hi' && state.lang !== 'en') {
+          showToast('Full translation not available yet — showing English UI');
+        } else {
+          showToast('Language updated');
+        }
+        return;
+      }
+
+      if (closest('#exportBackupBtn')) {
+        const data = JSON.stringify({
+          favorites: state.favorites,
+          recentlyPlayed: state.recentlyPlayed,
+          playlists: state.playlists,
+          hiddenIds: state.hiddenIds,
+          eqEnabled: state.eqEnabled,
+          eqPreset: state.eqPreset,
+          eqGains: state.eqGains,
+          sortBy: state.sortBy,
+          songPlays: Object.fromEntries(state.songs.map(s => [s.id, s.plays || 0])),
+          playtimeMusicSec: state.playtimeMusicSec,
+          playtimeVideoSec: state.playtimeVideoSec,
+          lang: state.lang,
+          theme: state.theme,
+          accent: state.accent,
+          repeatMode: state.repeatMode,
+          shuffle: state.shuffle,
+          speed: state.speed,
+        }, null, 2);
+        const blob = new Blob([data], { type: 'application/json' });
+        const dlUrl = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = dlUrl;
+        a.download = 'lark-player-backup.json';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(dlUrl), 1000);
+        showToast('Backup JSON downloaded');
+        return;
+      }
+
+      if (closest('#importBackupBtn')) {
+        document.getElementById('restoreFileInput').click();
+        return;
+      }
+
+      if (closest('#resetDemoBtn')) {
+        try { localStorage.removeItem('lark_player_state_v1'); } catch (err) {}
+        stopAudioEngine();
+        if (pendingSeekHandler) {
+          realAudioEl.removeEventListener('loadedmetadata', pendingSeekHandler);
+          pendingSeekHandler = null;
+        }
+        realAudioEl.removeAttribute('src');
+        realAudioEl.load();
+        state.songs.forEach(s => { if (s && s.localUrl) URL.revokeObjectURL(s.localUrl); });
+        state.videos.forEach(v => { if (v && v.localUrl) URL.revokeObjectURL(v.localUrl); });
+        state.deletedItems.forEach(entry => {
+          if (entry.item && entry.item.localUrl) URL.revokeObjectURL(entry.item.localUrl);
+        });
+        state.songs = [];
+        state.videos = [];
+        state.queue = [];
+        state.currentSongId = null;
+        state.isPlaying = false;
+        state.currentTime = 0;
+        state.activeFolder = null;
+        state.activePlaylistId = null;
+        state.activeVideoFolder = null;
+        state.optionsSongId = null;
+        state.pendingPlaylistSongId = null;
+        state.activeVideoId = null;
+        state.previousOverlay = null;
+        state.lang = 'hi';
+        state.theme = 'dark';
+        state.accent = '#2589ff';
+        state.sortBy = 'newest';
+        state.favorites = [];
+        state.recentlyPlayed = [];
+        state.playlists = [];
+        state.hiddenIds = [];
+        state.deletedItems = [];
+        state.eqEnabled = true;
+        state.eqPreset = 'Normal';
+        state.eqGains = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        state.gapless = false;
+        state.crossfade = false;
+        state.playTogether = false;
+        state.newMediaNotif = true;
+        state.pushNotif = true;
+        state.repeatMode = 'all';
+        state.shuffle = false;
+        state.speed = 1.0;
+        state.sleepTimerMinutes = 0;
+        state.sleepTimerEnd = null;
+        state.playLastOneToEnd = false;
+        state.playtimeMusicSec = 0;
+        state.playtimeVideoSec = 0;
+        shuffleHistory = [];
+        lastSleepBadgeText = null;
+        state.overlay = null;
+        applyEqToFilters();
+        updateSleepBadge();
+        renderAll();
+        showToast('All preferences reset');
+        return;
+      }
+
+      const unhideBtn = closest('[data-unhide-id]');
+      if (unhideBtn) {
+        state.hiddenIds = state.hiddenIds.filter(id => id !== unhideBtn.dataset.unhideId);
+        saveState();
+        renderAll();
+        return;
+      }
+
+      const restoreBtn = closest('[data-restore-idx]');
+      if (restoreBtn) {
+        const idx = parseInt(restoreBtn.dataset.restoreIdx, 10);
+        const entry = state.deletedItems.splice(idx, 1)[0];
+        if (entry) {
+          if (entry.type === 'video') {
+            state.videos.unshift(entry.item);
+          } else {
+            state.songs.unshift(entry.item);
+            if (!state.queue.includes(entry.item.id)) state.queue.unshift(entry.item.id);
+          }
+        }
+        renderAll();
+        showToast('Restored');
+        return;
+      }
+
+      // Song Options actions
+      const optAct = closest('[data-opt-action]');
+      if (optAct) {
+        const act = optAct.dataset.optAction;
+        const song = state.songs.find(s => s.id === state.optionsSongId);
+        if (!song) return;
+        if (act === 'playlist') { state.overlay = 'playlistPicker'; renderOverlay(); return; }
+        if (act === 'share') {
+          const shareText = `${song.title} — ${song.artist}`;
+          if (navigator.share) {
+            navigator.share({ title: song.title, text: shareText }).catch(() => {});
+          } else if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(shareText)
+              .then(() => showToast('Track info copied to clipboard'))
+              .catch(() => showToast(`Ready to share "${song.title}"`));
+          } else {
+            showToast(`Ready to share "${song.title}"`);
+          }
+          state.overlay = state.previousOverlay || null;
+          state.previousOverlay = null;
+          renderOverlay();
+          return;
+        }
+        if (act === 'visualizer') { state.currentSongId = song.id; state.showVisualizer = true; state.overlay = 'player'; renderOverlay(); return; }
+        if (act === 'speed') {
+          const speeds = [0.75, 1.0, 1.25, 1.5, 2.0];
+          state.speed = speeds[(speeds.indexOf(state.speed) + 1) % speeds.length];
+          const cur = getCurrentSong();
+          if (cur && cur.localUrl) {
+            realAudioEl.playbackRate = state.speed;
+          } else if (state.isPlaying) {
+            startPlaybackEngine();
+          }
+          saveState();
+          showToast(`Speed: ${state.speed}x`);
+          renderOverlay();
+          return;
+        }
+        if (act === 'sleep') { state.overlay = 'sleep'; renderOverlay(); return; }
+        if (act === 'hide') {
+          if (!state.hiddenIds.includes(song.id)) state.hiddenIds.push(song.id);
+          if (state.currentSongId === song.id) {
+            stopAudioEngine();
+            state.isPlaying = false;
+            state.currentTime = 0;
+            const nextVis = getVisibleSongs()[0] || null;
+            state.currentSongId = nextVis ? nextVis.id : null;
+          }
+          saveState();
+          state.overlay = null;
+          state.previousOverlay = null;
+          renderAll();
+          showToast('Moved to Hidden files');
+          return;
+        }
+        if (act === 'delete') {
+          const wasCurrent = state.currentSongId === song.id;
+          state.deletedItems.push({ item: song, type: 'song', deletedAt: Date.now() });
+          state.songs = state.songs.filter(s => s.id !== song.id);
+          state.queue = state.queue.filter(id => id !== song.id);
+          state.favorites = state.favorites.filter(id => id !== song.id);
+          state.recentlyPlayed = state.recentlyPlayed.filter(id => id !== song.id);
+          state.playlists.forEach(pl => {
+            pl.songIds = pl.songIds.filter(id => id !== song.id);
+          });
+          if (wasCurrent) {
+            stopAudioEngine();
+            state.isPlaying = false;
+            state.currentTime = 0;
+            const nextSong = getVisibleSongs()[0] || state.songs[0] || null;
+            state.currentSongId = nextSong ? nextSong.id : null;
+          }
+          saveState();
+          state.overlay = null;
+          renderAll();
+          showToast('Moved to Recently deleted');
+          return;
+        }
+      }
+
+      const addPlBtn = closest('[data-add-to-pl]');
+      if (addPlBtn) {
+        const pl = state.playlists.find(p => p.id === addPlBtn.dataset.addToPl);
+        if (pl && state.optionsSongId && !pl.songIds.includes(state.optionsSongId)) {
+          pl.songIds.push(state.optionsSongId);
+          saveState();
+          showToast(`Added to "${pl.name}"`);
+        }
+        state.overlay = state.previousOverlay || null;
+        state.previousOverlay = null;
+        renderAll();
+        return;
+      }
+
+      const toastBtn = closest('[data-toast-msg]');
+      if (toastBtn) {
+        showToast(toastBtn.dataset.toastMsg);
+        return;
+      }
+    });
+
+    // Scrubber & EQ slider input delegation
+    document.addEventListener('input', e => {
+      if (e.target.id === 'playerScrubber') {
+        state.currentTime = parseFloat(e.target.value) || 0;
+        const song = getCurrentSong();
+        if (song && song.localUrl) realAudioEl.currentTime = state.currentTime;
+        updateProgressUI();
+      } else if (e.target.dataset && e.target.dataset.eqIdx !== undefined) {
+        const idx = parseInt(e.target.dataset.eqIdx, 10);
+        const val = parseInt(e.target.value, 10);
+        state.eqGains[idx] = val;
+        state.eqPreset = 'Custom';
+        const labelEl = document.getElementById(`eqVal-${idx}`);
+        if (labelEl) labelEl.textContent = (val > 0 ? '+' : '') + val;
+        document.querySelectorAll('[data-eq-preset]').forEach(btn => {
+          const active = btn.dataset.eqPreset === 'Custom';
+          btn.classList.toggle('bg-white/20', active);
+          btn.classList.toggle('border-white/50', active);
+          btn.classList.toggle('text-white', active);
+          btn.classList.toggle('bg-white/5', !active);
+          btn.classList.toggle('border-white/10', !active);
+          btn.classList.toggle('text-white/80', !active);
+        });
+        applyEqToFilters();
+        saveState();
+      }
+    });
+
+    // Keyboard shortcuts & song-row activation
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.code === 'Space') {
+        const songRow = e.target.closest && e.target.closest('[data-play-song]');
+        if (songRow && e.target === songRow) {
+          e.preventDefault();
+          playSong(songRow.dataset.playSong, state.overlay === 'search');
+          return;
+        }
+      }
+      if (e.code === 'Escape' && state.overlay) {
+        if (state.overlay === 'videoPlayer') saveState();
+        const returnTo = (state.overlay === 'songOptions' || state.overlay === 'playlistPicker' || state.overlay === 'sleep')
+          ? state.previousOverlay
+          : null;
+        state.overlay = returnTo || null;
+        state.previousOverlay = null;
+        renderOverlay();
+        return;
+      }
+      if (['INPUT', 'TEXTAREA', 'BUTTON', 'VIDEO'].includes(e.target.tagName) || state.overlay === 'videoPlayer') return;
+      if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+      else if (e.code === 'ArrowRight') { playNext(false); }
+      else if (e.code === 'ArrowLeft') { playPrev(); }
+    });
+
+    // Initialize app
+    renderAll();
+  </script>
+</body>
+</html>
